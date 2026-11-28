@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Marketplace API 測試台</title>
+    <link rel="stylesheet" href="styles.css">
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">NCU Marketplace</p>
+          <h1>API 測試台</h1>
+        </div>
+        <div class="status">
+          <span id="health-dot" class="status-dot"></span>
+          <span id="health-label">尚未檢查</span>
+        </div>
+      </header>
+
+      <section class="panel api-panel">
+        <label for="api-url">API 位址</label>
+        <div class="inline">
+          <input id="api-url" type="url" value="https://marketplace-api-production-153a0a25.up.railway.app">
+          <button id="check-health" class="secondary" type="button">檢查連線</button>
+          <button id="check-db" class="secondary" type="button">檢查資料庫</button>
+        </div>
+      </section>
+
+      <nav class="tabs" aria-label="功能">
+        <button class="tab active" data-tab="goods" type="button">商品瀏覽</button>
+        <button class="tab" data-tab="account" type="button">帳號</button>
+        <button class="tab" data-tab="publish" type="button">刊登商品</button>
+        <button class="tab" data-tab="favorites" type="button">我的收藏</button>
+      </nav>
+
+      <section id="goods" class="tab-content active">
+        <div class="panel controls">
+          <input id="search" type="search" placeholder="搜尋商品名稱或描述">
+          <input id="location" type="search" placeholder="地點">
+          <input id="min-price" type="number" min="0" step="0.01" placeholder="最低價格">
+          <input id="max-price" type="number" min="0" step="0.01" placeholder="最高價格">
+          <select id="sort">
+            <option value="newest">最新刊登</option>
+            <option value="price_asc">價格由低到高</option>
+            <option value="price_desc">價格由高到低</option>
+          </select>
+          <button id="load-goods" type="button">搜尋商品</button>
+        </div>
+        <div id="goods-grid" class="goods-grid"></div>
+        <div class="pager">
+          <button id="prev-page" class="secondary" type="button" disabled>上一頁</button>
+          <span id="page-label">第 1 頁</span>
+          <button id="next-page" class="secondary" type="button" disabled>下一頁</button>
+        </div>
+      </section>
+
+      <section id="account" class="tab-content">
+        <div class="account-layout">
+          <form id="register-form" class="panel form-card">
+            <div class="section-heading">
+              <h2>註冊</h2>
+              <button id="fill-register-sample" class="secondary" type="button">填入範例資料</button>
+            </div>
+            <label>學號<input name="student_id" pattern="[0-9]{9}" maxlength="9" required></label>
+            <label>學院<input name="college" required></label>
+            <label>年級<input name="grade" placeholder="U2" required></label>
+            <label>帳號<input name="username" required></label>
+            <label>Email<input name="email" type="email" required></label>
+            <label>密碼<input name="password" type="password" minlength="8" required></label>
+            <button type="submit">建立帳號</button>
+            <p class="muted">範例資料為虛構資料；成功送出後會寫入目前 API 使用的資料庫。</p>
+          </form>
+
+          <form id="login-form" class="panel form-card">
+            <h2>登入</h2>
+            <label>帳號或 Email<input name="identifier" required></label>
+            <label>密碼<input name="password" type="password" required></label>
+            <button type="submit">登入</button>
+            <button id="logout" class="secondary" type="button">登出</button>
+            <p id="session-state" class="muted">目前未登入</p>
+          </form>
+        </div>
+      </section>
+
+      <section id="publish" class="tab-content">
+        <form id="publish-form" class="panel form-card wide">
+          <div class="section-heading">
+            <h2>刊登商品</h2>
+            <button id="fill-publish-sample" class="secondary" type="button">填入測試商品</button>
+          </div>
+          <label>商品名稱<input name="name" maxlength="100" required></label>
+          <label>商品描述<textarea name="description" rows="4"></textarea></label>
+          <div class="two-columns">
+            <label>價格<input name="price" type="number" min="0.01" step="0.01" required></label>
+            <label>數量<input name="quantity" type="number" min="1" value="1" required></label>
+          </div>
+          <label>地點<input name="location" maxlength="100" required></label>
+          <button type="submit">送出刊登</button>
+        </form>
+      </section>
+
+      <section id="favorites" class="tab-content">
+        <div class="section-heading">
+          <h2>我的收藏</h2>
+          <button id="load-favorites" class="secondary" type="button">重新載入</button>
+        </div>
+        <div id="favorites-grid" class="goods-grid"></div>
+      </section>
+
+      <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    </main>
+    <script src="app.js"></script>
+  </body>
+</html>

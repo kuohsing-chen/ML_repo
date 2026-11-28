@@ -13,7 +13,7 @@
 ## 專案狀態
 
 - Python/FastAPI 後端 API 與 MySQL 資料庫功能已實作。
-- 前端介面尚未實作。
+- 前端仍在設計中；`src/frontend/` 目前提供本機 API 測試頁。
 - 交易目前處理狀態與庫存，尚未串接付款。
 
 ## 技術
@@ -22,4 +22,4 @@
 - 資料庫：MySQL
 - 部署：Railway
 
-詳細 API、環境設定、資料庫 migration 與測試方式請見 [`src/backend/README.md`](src/backend/README.md)。前端串接教學請見 [`guide.md`](guide.md)。
+詳細 API、環境設定、資料庫 migration 與測試方式請見 [`src/backend/README.md`](src/backend/README.md)。正式前端的 API 串接規格請見 [`src/frontend/README.md`](src/frontend/README.md)；前端入門教學請見 [`guide.md`](guide.md)。

@@ -1,6 +1,6 @@
 # Backend
 
-本目錄包含 Marketplace 的 Python/FastAPI 後端。API 實作位於 [`python/marketplace_api/main.py`](python/marketplace_api/main.py)；前端串接說明另見專案根目錄的 [`guide.md`](../../guide.md)。
+本目錄包含 Marketplace 的 Python/FastAPI 後端。API 實作位於 [`python/marketplace_api/main.py`](python/marketplace_api/main.py)；前端 API 規格見 [`../frontend/README.md`](../frontend/README.md)，入門教學見專案根目錄的 [`guide.md`](../../guide.md)。
 
 ## 功能
 
@@ -57,6 +57,23 @@ cp .env.example .env.local
 
 必填變數：`MYSQLHOST`、`MYSQLPORT`、`MYSQLUSER`、`MYSQLPASSWORD`、`MYSQLDATABASE` 和至少 32 個字元的隨機 `AUTH_TOKEN_SECRET`。`.env.local` 不可提交到 Git；正式密鑰不要放在前端。
 
+### 團隊成員的資料庫設定
+
+不要把 `.env.local` 或資料庫密碼傳給其他成員。每位開發者應複製 `.env.example` 為自己的 `.env.local`，再選擇下列任一方式：
+
+1. **使用自己的本機 MySQL**：設定 `MYSQLHOST=127.0.0.1`，並建立 `marketplace` 資料庫。
+2. **使用 Railway 部署環境的資料庫**：只有部署在同一個 Railway private network 的 FastAPI service 可以使用 `MYSQLHOST=${{MySQL.MYSQLHOST}}`。本機電腦通常無法解析 `.railway.internal` 主機名稱。
+3. **讓本機後端連接遠端共有資料庫**：在 Railway MySQL 的 Networking 中啟用 TCP proxy，並設定連線主機和公開連接埠。公開連線應交由團隊管理員建立專用帳號，不要讓多位成員共用 `root`。
+
+所有本機資料庫都應先執行 migration：
+
+```bash
+mysql -h "$MYSQLHOST" -P "$MYSQLPORT" -u "$MYSQLUSER" -p "$MYSQLDATABASE" < Migration/00_init.sql
+mysql -h "$MYSQLHOST" -P "$MYSQLPORT" -u "$MYSQLUSER" -p "$MYSQLDATABASE" < Migration/02_transaction_quantity.sql
+```
+
+`00_init.sql` 會建立並使用名為 `marketplace` 的資料庫，因此部署環境的 `MYSQLDATABASE` 通常也應為 `marketplace`。只有確定資料表已建立在其他資料庫時才更改此值。
+
 啟動後端：
 
 ```bash
@@ -64,6 +81,14 @@ uv run --env-file .env.local fastapi dev src/backend/python/marketplace_api/main
 ```
 
 預設 API 位址為 `http://127.0.0.1:8000`，Swagger 文件位址為 `http://127.0.0.1:8000/docs`。
+
+若要在本機開啟簡易前端測試頁（預設呼叫已部署的 Railway API），從專案根目錄執行：
+
+```bash
+python3 -m http.server 5500 --directory src/frontend
+```
+
+再開啟 `http://127.0.0.1:5500`。帳號頁可填入範例資料後註冊、登入；刊登頁可填入測試商品，資料會寫入 API 所連接的資料庫。
 
 ## 資料庫
 
