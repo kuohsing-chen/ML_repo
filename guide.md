@@ -219,6 +219,27 @@ GET /goods?q=physics%20book&min_price=10&max_price=100&location=campus&tag=textb
 
 建立交易時傳入 `good_id` 和 `quantity`。系統會在同一個資料庫交易中鎖定商品、檢查庫存、扣除數量並建立 `pending` 交易；`transactions.price` 保存建立交易當下的單價。當庫存歸零時商品狀態改為 `sold`。買家或賣家都可取消待處理交易，取消會返還庫存；只有賣家可以將待處理交易標記為 `completed`。已取消或已完成的交易不能再次變更。此 API 只記錄交易狀態，不處理付款。
 
+註冊資料會存入 `users`，密碼以 Argon2 雜湊後保存，不會存明文。登入成功後，回應會附上短效 Bearer token。設定本機或部署環境的 `AUTH_TOKEN_SECRET` 為至少 32 個字元的隨機值；不要把正式密鑰提交到 Git。需要登入的請求都要帶上：
+
+```text
+Authorization: Bearer <access_token>
+```
+
+註冊範例：
+
+```json
+{
+  "student_id": "123456789",
+  "college": "Example College",
+  "grade": "U2",
+  "username": "student",
+  "password": "a-long-password",
+  "email": "student@example.com"
+}
+```
+
+登入時傳入 `identifier`（帳號或 Email）和 `password`。建立對話時只需傳 `good_id` 和第一則訊息 `content`；後端會從 token 取得買家身分、讀取商品賣家，並將對話及第一則訊息一起寫入資料庫。傳送後續訊息時只需傳 `content`，且只有該對話的買家或賣家可以傳送。新增商品也會使用 token 的使用者 ID 作為賣家 ID，不接受前端自行指定。
+
 ### 商品列表前端串接規格
 
 前端可以讓使用者選擇每頁顯示 20、50 或 100 項，並透過頁碼載入下一頁：
