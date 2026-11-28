@@ -1,17 +1,24 @@
 # 匯入建立 API、連接 MySQL、處理資料格式與記錄錯誤所需的套件。
 import logging
 import os
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
-from enum import IntEnum
+from enum import Enum, IntEnum
 
+import jwt
 import mysql.connector
-from fastapi import FastAPI, HTTPException, Query
+from mysql.connector import errorcode
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
+from pwdlib import PasswordHash, exceptions
 
 # 紀錄錯誤訊息
 logger = logging.getLogger(__name__)
+password_hasher = PasswordHash.recommended()
+bearer_scheme = HTTPBearer(auto_error=False)
+ACCESS_TOKEN_MINUTES = 60
 
 # 公開 R2 網域可用環境變數覆寫；不需在程式碼或前端放入 R2 憑證。
 R2_PUBLIC_BASE_URL = os.getenv(
@@ -32,11 +39,11 @@ frontend_origins = [
     if origin.strip()
 ]
 
-# 設定 CORS，允許指定的前端來源以 GET 方法呼叫 API。
+# 設定 CORS，允許指定的前端來源讀取資料和送出資料。
 app.add_middleware(
     CORSMiddleware,
     allow_origins=frontend_origins,
-    allow_methods=["GET"],
+    allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["*"],
 )
 
@@ -61,6 +68,56 @@ class GoodImageRow(BaseModel):
     image_url: str
 
 
+# 定義新增商品時前端可以提供的欄位；賣家 ID 由登入 token 決定。
+class GoodCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    description: str | None = None
+    price: Decimal = Field(gt=0, max_digits=10, decimal_places=2)
+    quantity: int = Field(default=1, ge=1)
+    location: str = Field(min_length=1, max_length=100)
+
+
+class UserRegister(BaseModel):
+    student_id: str = Field(pattern=r"^\d{9}$")
+    college: str = Field(min_length=1, max_length=100)
+    grade: str = Field(min_length=1, max_length=10)
+    username: str = Field(min_length=1, max_length=50)
+    password: str = Field(min_length=8, max_length=128)
+    email: str = Field(min_length=3, max_length=100)
+
+
+class LoginRequest(BaseModel):
+    identifier: str = Field(min_length=1, max_length=100)
+    password: str = Field(min_length=1, max_length=128)
+
+
+class UserCredentialRow(BaseModel):
+    id: int
+    password_hash: str
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user_id: int
+
+
+class ConversationCreate(BaseModel):
+    good_id: int = Field(gt=0)
+    content: str = Field(min_length=1, max_length=10000)
+
+
+class MessageCreate(BaseModel):
+    content: str = Field(min_length=1, max_length=10000)
+
+
+class ConversationGoodRow(BaseModel):
+    id: int
+    name: str
+    seller_id: int
+    status: str
+
+
 # 將資料庫中的 R2 檔名或完整網址轉成前端可直接載入的圖片網址。
 def _public_image_url(image_url: str) -> str:
     if image_url.startswith(("https://", "http://")):
@@ -78,6 +135,81 @@ class PageSize(IntEnum):
 # 定義商品列表分頁回應，讓前端知道目前頁碼和是否還有下一頁。
 class GoodsPage(BaseModel):
     items: list[Good]
+    page: int
+    page_size: int
+    has_next: bool
+
+
+class GoodsSort(str, Enum):
+    NEWEST = "newest"
+    PRICE_ASC = "price_asc"
+    PRICE_DESC = "price_desc"
+
+
+class BrowseHistoryEntry(BaseModel):
+    good: Good
+    viewed_at: datetime
+
+
+class BrowseHistoryPage(BaseModel):
+    items: list[BrowseHistoryEntry]
+    page: int
+    page_size: int
+    has_next: bool
+
+
+class ConversationSummary(BaseModel):
+    id: int
+    good_id: int
+    good_name: str
+    buyer_id: int
+    seller_id: int
+    created_at: datetime
+    latest_message: str | None
+    latest_message_at: datetime | None
+    unread_count: int
+
+
+class ConversationPage(BaseModel):
+    items: list[ConversationSummary]
+    page: int
+    page_size: int
+    has_next: bool
+
+
+class MessageResponse(BaseModel):
+    id: int
+    sender_id: int
+    content: str
+    is_read: bool
+    created_at: datetime
+
+
+class MessagePage(BaseModel):
+    items: list[MessageResponse]
+    page: int
+    page_size: int
+    has_next: bool
+
+
+class TransactionCreate(BaseModel):
+    good_id: int = Field(gt=0)
+    quantity: int = Field(ge=1)
+
+
+class TransactionResponse(BaseModel):
+    id: int
+    goods_id: int
+    seller_id: int
+    buyer_id: int
+    quantity: int
+    price: Decimal
+    status: str
+    transaction_time: datetime
+
+
+class TransactionPage(BaseModel):
+    items: list[TransactionResponse]
     page: int
     page_size: int
     has_next: bool
@@ -136,6 +268,147 @@ def _query_database(
         raise HTTPException(status_code=503, detail="Unable to query the database.") from error
 
 
+def _insert_database(query: str, params: tuple[object, ...] = ()) -> int:
+    connection = None
+    cursor = None
+    try:
+        connection = mysql.connector.connect(**_database_config())
+        cursor = connection.cursor()
+        cursor.execute(query, params)
+        inserted_id = cursor.lastrowid
+        if inserted_id is None:
+            raise HTTPException(
+                status_code=500, detail="The database did not return an inserted ID."
+            )
+        connection.commit()
+        return inserted_id
+    except HTTPException:
+        if connection is not None:
+            connection.rollback()
+        raise
+    except mysql.connector.Error as error:
+        if connection is not None:
+            connection.rollback()
+        if error.errno == errorcode.ER_DUP_ENTRY:
+            raise HTTPException(
+                status_code=409,
+                detail="A record with the same unique value already exists.",
+            ) from error
+        logger.exception("MySQL insert failed")
+        raise HTTPException(
+            status_code=503, detail="Unable to write to the database."
+        ) from error
+    finally:
+        try:
+            if cursor is not None:
+                cursor.close()
+        finally:
+            if connection is not None:
+                connection.close()
+
+
+def _execute_database(query: str, params: tuple[object, ...] = ()) -> int:
+    connection = None
+    cursor = None
+    try:
+        connection = mysql.connector.connect(**_database_config())
+        cursor = connection.cursor()
+        cursor.execute(query, params)
+        affected_rows = cursor.rowcount
+        connection.commit()
+        return affected_rows
+    except mysql.connector.Error as error:
+        if connection is not None:
+            connection.rollback()
+        logger.exception("MySQL write failed")
+        raise HTTPException(
+            status_code=503, detail="Unable to write to the database."
+        ) from error
+    finally:
+        try:
+            if cursor is not None:
+                cursor.close()
+        finally:
+            if connection is not None:
+                connection.close()
+
+
+def _auth_secret() -> str:
+    secret = os.getenv("AUTH_TOKEN_SECRET", "")
+    if len(secret) < 32:
+        logger.error("AUTH_TOKEN_SECRET must contain at least 32 characters")
+        raise HTTPException(
+            status_code=503, detail="Authentication is not configured."
+        )
+    return secret
+
+
+def _verify_password(password: str, password_hash: str) -> bool:
+    try:
+        return password_hasher.verify(password, password_hash)
+    except (exceptions.HashVerificationError, exceptions.UnknownHashError):
+        return False
+
+
+def _create_access_token(user_id: int) -> str:
+    return jwt.encode(
+        {
+            "sub": str(user_id),
+            "exp": datetime.now(timezone.utc)
+            + timedelta(minutes=ACCESS_TOKEN_MINUTES),
+        },
+        _auth_secret(),
+        algorithm="HS256",
+    )
+
+
+def _get_user_id_from_token(token: str) -> int:
+    try:
+        payload = jwt.decode(
+            token,
+            _auth_secret(),
+            algorithms=["HS256"],
+        )
+        user_id = int(payload["sub"])
+        if user_id < 1:
+            raise ValueError("Invalid user ID")
+    except (jwt.InvalidTokenError, KeyError, TypeError, ValueError) as error:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or expired access token.",
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from error
+
+    rows = _query_database("SELECT id FROM users WHERE id = %s", (user_id,))
+    if not rows:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or expired access token.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return user_id
+
+
+def get_optional_user_id(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+) -> int | None:
+    if credentials is None:
+        return None
+    return _get_user_id_from_token(credentials.credentials)
+
+
+def get_current_user_id(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+) -> int:
+    if credentials is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Authentication required.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return _get_user_id_from_token(credentials.credentials)
+
+
 # 批次查詢一頁商品的圖片，避免每個商品各自建立一次資料庫查詢。
 def _attach_image_urls(goods: list[dict[str, object]]) -> list[Good]:
     items = [Good.model_validate(good) for good in goods]
@@ -179,16 +452,68 @@ def database_health_check() -> dict[str, str]:
 def get_goods(
     page: int = Query(default=1, ge=1),
     page_size: PageSize = PageSize.TWENTY,
+    q: str | None = Query(default=None, min_length=1, max_length=100),
+    min_price: Decimal | None = Query(default=None, ge=0),
+    max_price: Decimal | None = Query(default=None, ge=0),
+    location: str | None = Query(default=None, min_length=1, max_length=100),
+    tag: str | None = Query(default=None, min_length=1, max_length=50),
+    sort_by: GoodsSort = GoodsSort.NEWEST,
 ) -> GoodsPage:
+    if min_price is not None and max_price is not None and min_price > max_price:
+        raise HTTPException(
+            status_code=422, detail="min_price cannot be greater than max_price."
+        )
+
+    filters = ["status = 'available'"]
+    params: list[object] = []
+    if q is not None:
+        keyword = q.strip()
+        if not keyword:
+            raise HTTPException(status_code=422, detail="q cannot be blank.")
+        filters.append("(name LIKE %s OR description LIKE %s)")
+        params.extend((f"%{keyword}%", f"%{keyword}%"))
+    if min_price is not None:
+        filters.append("price >= %s")
+        params.append(min_price)
+    if max_price is not None:
+        filters.append("price <= %s")
+        params.append(max_price)
+    if location is not None:
+        search_location = location.strip()
+        if not search_location:
+            raise HTTPException(status_code=422, detail="location cannot be blank.")
+        filters.append("location LIKE %s")
+        params.append(f"%{search_location}%")
+    if tag is not None:
+        tag_name = tag.strip()
+        if not tag_name:
+            raise HTTPException(status_code=422, detail="tag cannot be blank.")
+        filters.append(
+            """
+            EXISTS (
+                SELECT 1
+                FROM goods_tags
+                JOIN tags ON tags.id = goods_tags.tag_id
+                WHERE goods_tags.good_id = goods.id AND tags.name = %s
+            )
+            """
+        )
+        params.append(tag_name)
+
+    order_by = {
+        GoodsSort.NEWEST: "created_at DESC, id DESC",
+        GoodsSort.PRICE_ASC: "price ASC, id ASC",
+        GoodsSort.PRICE_DESC: "price DESC, id DESC",
+    }[sort_by]
     rows = _query_database(
-        """
+        f"""
         SELECT id, name, seller_id, description, price, quantity, location, status, created_at
         FROM goods
-        WHERE status = 'available'
-        ORDER BY created_at DESC, id DESC
+        WHERE {" AND ".join(filters)}
+        ORDER BY {order_by}
         LIMIT %s OFFSET %s
         """,
-        (page_size + 1, (page - 1) * page_size),
+        (*params, page_size + 1, (page - 1) * page_size),
     )
     has_next = len(rows) > page_size
     items = _attach_image_urls(rows[:page_size])
@@ -202,7 +527,10 @@ def get_goods(
 
 # 依商品編號查詢可購買商品；找不到時回傳 404。
 @app.get("/goods/{good_id}", response_model=Good)
-def get_good(good_id: int) -> dict[str, object]:
+def get_good(
+    good_id: int,
+    user_id: int | None = Depends(get_optional_user_id),
+) -> Good:
     rows = _query_database(
         """
         SELECT id, name, seller_id, description, price, quantity, location, status, created_at
@@ -213,4 +541,648 @@ def get_good(good_id: int) -> dict[str, object]:
     )
     if not rows:
         raise HTTPException(status_code=404, detail="Good not found.")
+    if user_id is not None:
+        _insert_database(
+            "INSERT INTO browse_history (user_id, good_id) VALUES (%s, %s)",
+            (user_id, good_id),
+        )
     return _attach_image_urls(rows)[0]
+
+
+@app.get("/browse-history", response_model=BrowseHistoryPage)
+def get_browse_history(
+    page: int = Query(default=1, ge=1),
+    page_size: PageSize = PageSize.TWENTY,
+    user_id: int = Depends(get_current_user_id),
+) -> BrowseHistoryPage:
+    rows = _query_database(
+        """
+        SELECT goods.id, goods.name, goods.seller_id, goods.description,
+               goods.price, goods.quantity, goods.location, goods.status,
+               goods.created_at, browse_history.viewed_at
+        FROM browse_history
+        JOIN goods ON goods.id = browse_history.good_id
+        WHERE browse_history.user_id = %s
+        ORDER BY browse_history.viewed_at DESC, browse_history.id DESC
+        LIMIT %s OFFSET %s
+        """,
+        (user_id, page_size + 1, (page - 1) * page_size),
+    )
+    has_next = len(rows) > page_size
+    page_rows = rows[:page_size]
+    goods = _attach_image_urls(page_rows)
+    items = [
+        BrowseHistoryEntry(good=good, viewed_at=row["viewed_at"])
+        for row, good in zip(page_rows, goods, strict=True)
+    ]
+    return BrowseHistoryPage(
+        items=items,
+        page=page,
+        page_size=page_size,
+        has_next=has_next,
+    )
+
+
+@app.get("/favorites", response_model=GoodsPage)
+def get_favorites(
+    page: int = Query(default=1, ge=1),
+    page_size: PageSize = PageSize.TWENTY,
+    user_id: int = Depends(get_current_user_id),
+) -> GoodsPage:
+    rows = _query_database(
+        """
+        SELECT goods.id, goods.name, goods.seller_id, goods.description,
+               goods.price, goods.quantity, goods.location, goods.status,
+               goods.created_at
+        FROM favorites
+        JOIN goods ON goods.id = favorites.good_id
+        WHERE favorites.user_id = %s
+        ORDER BY favorites.created_at DESC, favorites.id DESC
+        LIMIT %s OFFSET %s
+        """,
+        (user_id, page_size + 1, (page - 1) * page_size),
+    )
+    has_next = len(rows) > page_size
+    items = _attach_image_urls(rows[:page_size])
+    return GoodsPage(
+        items=items,
+        page=page,
+        page_size=page_size,
+        has_next=has_next,
+    )
+
+
+@app.post("/favorites/{good_id}", status_code=201)
+def add_favorite(
+    good_id: int,
+    user_id: int = Depends(get_current_user_id),
+) -> dict[str, int]:
+    goods = _query_database("SELECT id FROM goods WHERE id = %s", (good_id,))
+    if not goods:
+        raise HTTPException(status_code=404, detail="Good not found.")
+    favorite_id = _insert_database(
+        "INSERT INTO favorites (user_id, good_id) VALUES (%s, %s)",
+        (user_id, good_id),
+    )
+    return {"id": favorite_id, "good_id": good_id}
+
+
+@app.delete("/favorites/{good_id}")
+def remove_favorite(
+    good_id: int,
+    user_id: int = Depends(get_current_user_id),
+) -> dict[str, bool]:
+    _execute_database(
+        "DELETE FROM favorites WHERE user_id = %s AND good_id = %s",
+        (user_id, good_id),
+    )
+    return {"removed": True}
+
+
+@app.post("/users/register", status_code=201)
+def register_user(user: UserRegister) -> dict[str, int | str]:
+    user_id = _insert_database(
+        """
+        INSERT INTO users
+            (student_id, college, grade, username, password_hash, email)
+        VALUES (%s, %s, %s, %s, %s, %s)
+        """,
+        (
+            user.student_id,
+            user.college,
+            user.grade,
+            user.username,
+            password_hasher.hash(user.password),
+            user.email,
+        ),
+    )
+    return {"id": user_id, "username": user.username}
+
+
+@app.post("/auth/login", response_model=TokenResponse)
+def login(credentials: LoginRequest) -> TokenResponse:
+    rows = _query_database(
+        """
+        SELECT id, password_hash
+        FROM users
+        WHERE username = %s OR email = %s
+        LIMIT 1
+        """,
+        (credentials.identifier, credentials.identifier),
+    )
+    if not rows:
+        raise HTTPException(status_code=401, detail="Invalid username/email or password.")
+
+    user = UserCredentialRow.model_validate(rows[0])
+    if not _verify_password(credentials.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Invalid username/email or password.")
+    return TokenResponse(
+        access_token=_create_access_token(user.id),
+        user_id=user.id,
+    )
+
+
+@app.post("/goods", status_code=201)
+def create_good(
+    good: GoodCreate,
+    seller_id: int = Depends(get_current_user_id),
+) -> dict[str, int]:
+    good_id = _insert_database(
+        """
+        INSERT INTO goods
+            (name, seller_id, description, price, quantity, location)
+        VALUES (%s, %s, %s, %s, %s, %s)
+        """,
+        (
+            good.name,
+            seller_id,
+            good.description,
+            good.price,
+            good.quantity,
+            good.location,
+        ),
+    )
+    return {"id": good_id}
+
+
+def _create_conversation(
+    good_id: int, buyer_id: int, content: str
+) -> tuple[int, int]:
+    connection = None
+    cursor = None
+    try:
+        connection = mysql.connector.connect(**_database_config())
+        cursor = connection.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT id, name, seller_id, status FROM goods WHERE id = %s",
+            (good_id,),
+        )
+        row = cursor.fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Good not found.")
+
+        good = ConversationGoodRow.model_validate(row)
+        if good.status != "available":
+            raise HTTPException(status_code=409, detail="Good is not available.")
+        if good.seller_id == buyer_id:
+            raise HTTPException(
+                status_code=400, detail="You cannot start a conversation with yourself."
+            )
+
+        cursor.execute(
+            """
+            INSERT INTO conversations (good_id, good_name, buyer_id, seller_id)
+            VALUES (%s, %s, %s, %s)
+            """,
+            (good.id, good.name, buyer_id, good.seller_id),
+        )
+        conversation_id = cursor.lastrowid
+        if conversation_id is None:
+            raise HTTPException(
+                status_code=500, detail="The database did not return an inserted ID."
+            )
+
+        cursor.execute(
+            """
+            INSERT INTO messages (conversation_id, sender_id, content)
+            VALUES (%s, %s, %s)
+            """,
+            (conversation_id, buyer_id, content),
+        )
+        message_id = cursor.lastrowid
+        if message_id is None:
+            raise HTTPException(
+                status_code=500, detail="The database did not return an inserted ID."
+            )
+        connection.commit()
+        return conversation_id, message_id
+    except HTTPException:
+        if connection is not None:
+            connection.rollback()
+        raise
+    except mysql.connector.Error as error:
+        if connection is not None:
+            connection.rollback()
+        if error.errno == errorcode.ER_DUP_ENTRY:
+            raise HTTPException(
+                status_code=409,
+                detail="A conversation for this good already exists.",
+            ) from error
+        logger.exception("MySQL conversation insert failed")
+        raise HTTPException(
+            status_code=503, detail="Unable to write the conversation."
+        ) from error
+    finally:
+        try:
+            if cursor is not None:
+                cursor.close()
+        finally:
+            if connection is not None:
+                connection.close()
+
+
+@app.post("/conversations", status_code=201)
+def create_conversation(
+    conversation: ConversationCreate,
+    buyer_id: int = Depends(get_current_user_id),
+) -> dict[str, int]:
+    conversation_id, message_id = _create_conversation(
+        conversation.good_id, buyer_id, conversation.content
+    )
+    return {"id": conversation_id, "message_id": message_id}
+
+
+@app.post("/conversations/{conversation_id}/messages", status_code=201)
+def create_message(
+    conversation_id: int,
+    message: MessageCreate,
+    sender_id: int = Depends(get_current_user_id),
+) -> dict[str, int]:
+    conversations = _query_database(
+        """
+        SELECT id
+        FROM conversations
+        WHERE id = %s AND (buyer_id = %s OR seller_id = %s)
+        """,
+        (conversation_id, sender_id, sender_id),
+    )
+    if not conversations:
+        raise HTTPException(status_code=404, detail="Conversation not found.")
+
+    message_id = _insert_database(
+        """
+        INSERT INTO messages (conversation_id, sender_id, content)
+        VALUES (%s, %s, %s)
+        """,
+        (conversation_id, sender_id, message.content),
+    )
+    return {"id": message_id, "conversation_id": conversation_id}
+
+
+@app.get("/conversations", response_model=ConversationPage)
+def get_conversations(
+    page: int = Query(default=1, ge=1),
+    page_size: PageSize = PageSize.TWENTY,
+    user_id: int = Depends(get_current_user_id),
+) -> ConversationPage:
+    rows = _query_database(
+        """
+        SELECT conversations.id, conversations.good_id, conversations.good_name,
+               conversations.buyer_id, conversations.seller_id,
+               conversations.created_at,
+               (
+                   SELECT messages.content
+                   FROM messages
+                   WHERE messages.conversation_id = conversations.id
+                   ORDER BY messages.id DESC
+                   LIMIT 1
+               ) AS latest_message,
+               (
+                   SELECT messages.created_at
+                   FROM messages
+                   WHERE messages.conversation_id = conversations.id
+                   ORDER BY messages.id DESC
+                   LIMIT 1
+               ) AS latest_message_at,
+               (
+                   SELECT COUNT(*)
+                   FROM messages
+                   WHERE messages.conversation_id = conversations.id
+                     AND messages.sender_id <> %s
+                     AND messages.is_read = FALSE
+               ) AS unread_count
+        FROM conversations
+        WHERE conversations.buyer_id = %s OR conversations.seller_id = %s
+        ORDER BY latest_message_at DESC, conversations.created_at DESC,
+                 conversations.id DESC
+        LIMIT %s OFFSET %s
+        """,
+        (
+            user_id,
+            user_id,
+            user_id,
+            page_size + 1,
+            (page - 1) * page_size,
+        ),
+    )
+    has_next = len(rows) > page_size
+    return ConversationPage(
+        items=[ConversationSummary.model_validate(row) for row in rows[:page_size]],
+        page=page,
+        page_size=page_size,
+        has_next=has_next,
+    )
+
+
+@app.get(
+    "/conversations/{conversation_id}/messages",
+    response_model=MessagePage,
+)
+def get_conversation_messages(
+    conversation_id: int,
+    page: int = Query(default=1, ge=1),
+    page_size: PageSize = PageSize.TWENTY,
+    user_id: int = Depends(get_current_user_id),
+) -> MessagePage:
+    connection = None
+    cursor = None
+    try:
+        connection = mysql.connector.connect(**_database_config())
+        cursor = connection.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT id FROM conversations
+            WHERE id = %s AND (buyer_id = %s OR seller_id = %s)
+            """,
+            (conversation_id, user_id, user_id),
+        )
+        if cursor.fetchone() is None:
+            raise HTTPException(status_code=404, detail="Conversation not found.")
+
+        cursor.execute(
+            """
+            SELECT id, sender_id, content, is_read, created_at
+            FROM messages
+            WHERE conversation_id = %s
+            ORDER BY id ASC
+            LIMIT %s OFFSET %s
+            """,
+            (conversation_id, page_size + 1, (page - 1) * page_size),
+        )
+        rows = cursor.fetchall()
+        has_next = len(rows) > page_size
+        page_rows = rows[:page_size]
+        unread_ids = [
+            row["id"]
+            for row in page_rows
+            if row["sender_id"] != user_id and not row["is_read"]
+        ]
+        if unread_ids:
+            placeholders = ", ".join(["%s"] * len(unread_ids))
+            cursor.execute(
+                f"""
+                UPDATE messages
+                SET is_read = TRUE
+                WHERE id IN ({placeholders}) AND sender_id <> %s
+                """,
+                (*unread_ids, user_id),
+            )
+            for row in page_rows:
+                if row["id"] in unread_ids:
+                    row["is_read"] = True
+        connection.commit()
+        items = [MessageResponse.model_validate(row) for row in page_rows]
+    except HTTPException:
+        if connection is not None:
+            connection.rollback()
+        raise
+    except mysql.connector.Error as error:
+        if connection is not None:
+            connection.rollback()
+        logger.exception("MySQL conversation read failed")
+        raise HTTPException(
+            status_code=503, detail="Unable to read the conversation."
+        ) from error
+    finally:
+        try:
+            if cursor is not None:
+                cursor.close()
+        finally:
+            if connection is not None:
+                connection.close()
+
+    return MessagePage(
+        items=items,
+        page=page,
+        page_size=page_size,
+        has_next=has_next,
+    )
+
+
+@app.get("/transactions", response_model=TransactionPage)
+def get_transactions(
+    page: int = Query(default=1, ge=1),
+    page_size: PageSize = PageSize.TWENTY,
+    user_id: int = Depends(get_current_user_id),
+) -> TransactionPage:
+    rows = _query_database(
+        """
+        SELECT id, goods_id, seller_id, buyer_id, quantity, price, status,
+               transaction_time
+        FROM transactions
+        WHERE buyer_id = %s OR seller_id = %s
+        ORDER BY transaction_time DESC, id DESC
+        LIMIT %s OFFSET %s
+        """,
+        (user_id, user_id, page_size + 1, (page - 1) * page_size),
+    )
+    has_next = len(rows) > page_size
+    return TransactionPage(
+        items=[
+            TransactionResponse.model_validate(row) for row in rows[:page_size]
+        ],
+        page=page,
+        page_size=page_size,
+        has_next=has_next,
+    )
+
+
+@app.post("/transactions", status_code=201)
+def create_transaction(
+    transaction: TransactionCreate,
+    buyer_id: int = Depends(get_current_user_id),
+) -> dict[str, int]:
+    connection = None
+    cursor = None
+    try:
+        connection = mysql.connector.connect(**_database_config())
+        cursor = connection.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT id, seller_id, price, quantity, status
+            FROM goods
+            WHERE id = %s
+            FOR UPDATE
+            """,
+            (transaction.good_id,),
+        )
+        good_row = cursor.fetchone()
+        if good_row is None:
+            raise HTTPException(status_code=404, detail="Good not found.")
+        if good_row["status"] != "available":
+            raise HTTPException(status_code=409, detail="Good is not available.")
+        if good_row["seller_id"] == buyer_id:
+            raise HTTPException(
+                status_code=400, detail="You cannot buy your own good."
+            )
+        if transaction.quantity > good_row["quantity"]:
+            raise HTTPException(
+                status_code=409, detail="Requested quantity is not available."
+            )
+
+        remaining_quantity = good_row["quantity"] - transaction.quantity
+        new_status = "sold" if remaining_quantity == 0 else "available"
+        cursor.execute(
+            "UPDATE goods SET quantity = %s, status = %s WHERE id = %s",
+            (remaining_quantity, new_status, transaction.good_id),
+        )
+        cursor.execute(
+            """
+            INSERT INTO transactions
+                (goods_id, seller_id, buyer_id, quantity, price)
+            VALUES (%s, %s, %s, %s, %s)
+            """,
+            (
+                transaction.good_id,
+                good_row["seller_id"],
+                buyer_id,
+                transaction.quantity,
+                good_row["price"],
+            ),
+        )
+        transaction_id = cursor.lastrowid
+        if transaction_id is None:
+            raise HTTPException(
+                status_code=500, detail="The database did not return an inserted ID."
+            )
+        connection.commit()
+        return {"id": transaction_id}
+    except HTTPException:
+        if connection is not None:
+            connection.rollback()
+        raise
+    except mysql.connector.Error as error:
+        if connection is not None:
+            connection.rollback()
+        logger.exception("MySQL transaction creation failed")
+        raise HTTPException(
+            status_code=503, detail="Unable to create the transaction."
+        ) from error
+    finally:
+        try:
+            if cursor is not None:
+                cursor.close()
+        finally:
+            if connection is not None:
+                connection.close()
+
+
+@app.post("/transactions/{transaction_id}/complete")
+def complete_transaction(
+    transaction_id: int,
+    seller_id: int = Depends(get_current_user_id),
+) -> dict[str, int | str]:
+    connection = None
+    cursor = None
+    try:
+        connection = mysql.connector.connect(**_database_config())
+        cursor = connection.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT seller_id, status FROM transactions
+            WHERE id = %s
+            FOR UPDATE
+            """,
+            (transaction_id,),
+        )
+        row = cursor.fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Transaction not found.")
+        if row["seller_id"] != seller_id:
+            raise HTTPException(
+                status_code=403, detail="Only the seller can complete this transaction."
+            )
+        if row["status"] != "pending":
+            raise HTTPException(
+                status_code=409, detail="Only pending transactions can be completed."
+            )
+        cursor.execute(
+            "UPDATE transactions SET status = 'completed' WHERE id = %s",
+            (transaction_id,),
+        )
+        connection.commit()
+    except HTTPException:
+        if connection is not None:
+            connection.rollback()
+        raise
+    except mysql.connector.Error as error:
+        if connection is not None:
+            connection.rollback()
+        logger.exception("MySQL transaction completion failed")
+        raise HTTPException(
+            status_code=503, detail="Unable to complete the transaction."
+        ) from error
+    finally:
+        try:
+            if cursor is not None:
+                cursor.close()
+        finally:
+            if connection is not None:
+                connection.close()
+    return {"id": transaction_id, "status": "completed"}
+
+
+@app.post("/transactions/{transaction_id}/cancel")
+def cancel_transaction(
+    transaction_id: int,
+    user_id: int = Depends(get_current_user_id),
+) -> dict[str, int | str]:
+    connection = None
+    cursor = None
+    try:
+        connection = mysql.connector.connect(**_database_config())
+        cursor = connection.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT goods_id, buyer_id, seller_id, quantity, status
+            FROM transactions
+            WHERE id = %s
+            FOR UPDATE
+            """,
+            (transaction_id,),
+        )
+        row = cursor.fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Transaction not found.")
+        if user_id not in (row["buyer_id"], row["seller_id"]):
+            raise HTTPException(
+                status_code=403, detail="Only transaction participants can cancel it."
+            )
+        if row["status"] != "pending":
+            raise HTTPException(
+                status_code=409, detail="Only pending transactions can be cancelled."
+            )
+
+        cursor.execute(
+            """
+            UPDATE goods
+            SET quantity = quantity + %s,
+                status = CASE WHEN status = 'sold' THEN 'available' ELSE status END
+            WHERE id = %s
+            """,
+            (row["quantity"], row["goods_id"]),
+        )
+        cursor.execute(
+            "UPDATE transactions SET status = 'cancelled' WHERE id = %s",
+            (transaction_id,),
+        )
+        connection.commit()
+    except HTTPException:
+        if connection is not None:
+            connection.rollback()
+        raise
+    except mysql.connector.Error as error:
+        if connection is not None:
+            connection.rollback()
+        logger.exception("MySQL transaction cancellation failed")
+        raise HTTPException(
+            status_code=503, detail="Unable to cancel the transaction."
+        ) from error
+    finally:
+        try:
+            if cursor is not None:
+                cursor.close()
+        finally:
+            if connection is not None:
+                connection.close()
+    return {"id": transaction_id, "status": "cancelled"}
