@@ -1,0 +1,111 @@
+# Backend
+
+本目錄包含 Marketplace 的 Python/FastAPI 後端。API 實作位於 [`python/marketplace_api/main.py`](python/marketplace_api/main.py)；前端 API 規格見 [`../frontend/README.md`](../frontend/README.md)，入門教學見專案根目錄的 [`guide.md`](../../guide.md)。
+
+## 功能
+
+- 註冊、Argon2 密碼雜湊、帳號或 Email 登入及 Bearer token 驗證。
+- 商品列表、詳情、分頁、關鍵字搜尋、價格/地點/標籤篩選及排序。
+- 登入使用者新增商品、收藏/取消收藏和瀏覽紀錄。
+- 商品對話、訊息讀取與傳送、未讀數及已讀狀態。
+- 交易建立時預扣庫存；待處理交易可取消並返還庫存，賣家可完成交易。
+- 健康檢查及 MySQL 連線檢查。
+
+交易 API 僅處理交易狀態和庫存，不包含付款或退款。
+
+## API 路由
+
+| 方法 | 路徑 | 說明 |
+|---|---|---|
+| `GET` | `/health` | API 健康檢查 |
+| `GET` | `/health/db` | MySQL 連線檢查 |
+| `GET` | `/goods` | 商品搜尋、篩選、排序與分頁 |
+| `GET` | `/goods/{good_id}` | 商品詳情；登入使用者查看時記錄瀏覽 |
+| `POST` | `/users/register` | 註冊 |
+| `POST` | `/auth/login` | 登入並取得 access token |
+| `POST` | `/goods` | 新增商品 |
+| `GET` | `/favorites` | 查詢登入者收藏 |
+| `POST` | `/favorites/{good_id}` | 收藏商品 |
+| `DELETE` | `/favorites/{good_id}` | 取消收藏 |
+| `GET` | `/browse-history` | 查詢登入者瀏覽紀錄 |
+| `POST` | `/conversations` | 建立對話並傳送第一則訊息 |
+| `GET` | `/conversations` | 查詢登入者參與的對話與未讀數 |
+| `GET` | `/conversations/{conversation_id}/messages` | 讀取對話訊息並標記對方訊息為已讀 |
+| `POST` | `/conversations/{conversation_id}/messages` | 傳送訊息 |
+| `GET` | `/transactions` | 查詢登入者參與的交易 |
+| `POST` | `/transactions` | 建立交易並預扣庫存 |
+| `POST` | `/transactions/{transaction_id}/complete` | 賣家完成交易 |
+| `POST` | `/transactions/{transaction_id}/cancel` | 買賣任一方取消 pending 交易 |
+
+除健康檢查和商品瀏覽外，其他操作需要登入，並在 request header 傳入：
+
+```text
+Authorization: Bearer <access_token>
+```
+
+`GET /goods` 支援 `q`、`min_price`、`max_price`、`location`、`tag` 和 `sort_by`。排序值為 `newest`、`price_asc`、`price_desc`；分頁使用 `page` 和 `page_size`，每頁限 20、50 或 100 項。互動式 API 文件可在服務啟動後開啟 `/docs`。
+
+## 本機啟動
+
+需求：Python 3.14 以上、`uv`、已建立 schema 的 MySQL。
+
+從專案根目錄複製環境變數範例並填入本機設定：
+
+```bash
+cp .env.example .env.local
+```
+
+必填變數：`MYSQLHOST`、`MYSQLPORT`、`MYSQLUSER`、`MYSQLPASSWORD`、`MYSQLDATABASE` 和至少 32 個字元的隨機 `AUTH_TOKEN_SECRET`。`.env.local` 不可提交到 Git；正式密鑰不要放在前端。
+
+### 團隊成員的資料庫設定
+
+不要把 `.env.local` 或資料庫密碼傳給其他成員。每位開發者應複製 `.env.example` 為自己的 `.env.local`，再選擇下列任一方式：
+
+1. **使用自己的本機 MySQL**：設定 `MYSQLHOST=127.0.0.1`，並建立 `marketplace` 資料庫。
+2. **使用 Railway 部署環境的資料庫**：只有部署在同一個 Railway private network 的 FastAPI service 可以使用 `MYSQLHOST=${{MySQL.MYSQLHOST}}`。本機電腦通常無法解析 `.railway.internal` 主機名稱。
+3. **讓本機後端連接遠端共有資料庫**：在 Railway MySQL 的 Networking 中啟用 TCP proxy，並設定連線主機和公開連接埠。公開連線應交由團隊管理員建立專用帳號，不要讓多位成員共用 `root`。
+
+所有本機資料庫都應先執行 migration：
+
+```bash
+mysql -h "$MYSQLHOST" -P "$MYSQLPORT" -u "$MYSQLUSER" -p "$MYSQLDATABASE" < Migration/00_init.sql
+mysql -h "$MYSQLHOST" -P "$MYSQLPORT" -u "$MYSQLUSER" -p "$MYSQLDATABASE" < Migration/02_transaction_quantity.sql
+```
+
+`00_init.sql` 會建立並使用名為 `marketplace` 的資料庫，因此部署環境的 `MYSQLDATABASE` 通常也應為 `marketplace`。只有確定資料表已建立在其他資料庫時才更改此值。
+
+啟動後端：
+
+```bash
+uv run --env-file .env.local fastapi dev src/backend/python/marketplace_api/main.py
+```
+
+預設 API 位址為 `http://127.0.0.1:8000`，Swagger 文件位址為 `http://127.0.0.1:8000/docs`。
+
+若要在本機開啟簡易前端測試頁（預設呼叫已部署的 Railway API），從專案根目錄執行：
+
+```bash
+python3 -m http.server 5500 --directory src/frontend
+```
+
+再開啟 `http://127.0.0.1:5500`。帳號頁可填入範例資料後註冊、登入；刊登頁可填入測試商品，資料會寫入 API 所連接的資料庫。
+
+## 資料庫
+
+schema 和 migrations 位於專案根目錄 [`Migration/`](../../Migration/)：
+
+1. 新資料庫執行 `00_init.sql` 建立 Marketplace schema。
+2. `01_Example_test_data.sql` 是選用的開發用範例帳號資料。
+3. `02_transaction_quantity.sql` 為 `transactions` 加入 `quantity` 欄位。新資料庫在 `00_init.sql` 後執行；既有資料庫先確認欄位尚未存在，再執行一次。
+
+連線變數由 Railway FastAPI service 環境變數提供；後端透過 Railway 私有網路連資料庫。交易功能部署前，確認目標資料庫已套用 migration 02。
+
+## 測試
+
+從專案根目錄執行：
+
+```bash
+PYTHONPATH=src/backend/python uv run python -m unittest discover -s tests -v
+```
+
+測試使用 `unittest`、FastAPI `TestClient` 和資料庫 mocks，不會連接正式 MySQL。

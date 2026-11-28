@@ -1,21 +1,25 @@
 # ML_repo
-## 檔案架構
-Database 資料庫儲存的路徑
-Migration 資料庫的演變
-## Base
-資料庫使用MySQL建立
 
-# Setup tutorial
+校園二手商品 Marketplace，使用者可以刊登商品、搜尋與收藏商品、聯絡賣家並建立交易。
 
-安裝uv
-```
-curl -LsSf https://astral.sh/uv/install.sh | sh
-```
-確認安裝
-```
-uv --version
-```
-安裝railway(伺服器)
-```
-curl -fsSL agents.railway.com | sh
-```
+## 主要功能
+
+- 使用者註冊與登入
+- 商品刊登、瀏覽、搜尋與篩選
+- 商品收藏及瀏覽紀錄
+- 買賣家對話與訊息
+- 交易建立、庫存保留、取消與完成
+
+## 專案狀態
+
+- Python/FastAPI 後端 API 與 MySQL 資料庫功能已實作。
+- 前端仍在設計中；`src/frontend/` 目前提供本機 API 測試頁。
+- 交易目前處理狀態與庫存，尚未串接付款。
+
+## 技術
+
+- 後端：Python、FastAPI
+- 資料庫：MySQL
+- 部署：Railway
+
+詳細 API、環境設定、資料庫 migration 與測試方式請見 [`src/backend/README.md`](src/backend/README.md)。正式前端的 API 串接規格請見 [`src/frontend/README.md`](src/frontend/README.md)；前端入門教學請見 [`guide.md`](guide.md)。

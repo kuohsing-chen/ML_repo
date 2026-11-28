@@ -158,10 +158,87 @@ FastAPI 會把這個路由轉成一個 API。瀏覽器呼叫 `GET /health` 時�
 |---|---|---|
 | `GET` | `/health` | 確認 API 有啟動 |
 | `GET` | `/health/db` | 確認 API 能連上 MySQL |
-| `GET` | `/goods` | 分頁列出可購買的商品，附上圖片網址 |
+| `GET` | `/goods` | 搜尋、篩選、排序並分頁列出可購買商品 |
 | `GET` | `/goods/{good_id}` | 取得指定商品 |
+| `GET` | `/favorites` | 取得登入使用者的收藏商品 |
+| `POST` | `/favorites/{good_id}` | 收藏商品 |
+| `DELETE` | `/favorites/{good_id}` | 取消收藏 |
+| `GET` | `/browse-history` | 取得登入使用者的瀏覽紀錄 |
+| `POST` | `/users/register` | 建立使用者帳號 |
+| `POST` | `/auth/login` | 登入並取得 Bearer token |
+| `POST` | `/goods` | 登入後新增商品 |
+| `POST` | `/conversations` | 建立商品對話並送出第一則訊息 |
+| `GET` | `/conversations` | 取得登入使用者參與的對話與未讀數 |
+| `GET` | `/conversations/{conversation_id}/messages` | 讀取對話訊息並標記對方訊息為已讀 |
+| `POST` | `/conversations/{conversation_id}/messages` | 在既有對話中傳送訊息 |
+| `GET` | `/transactions` | 取得登入使用者參與的交易 |
+| `POST` | `/transactions` | 建立待處理交易並預扣庫存 |
+| `POST` | `/transactions/{transaction_id}/complete` | 賣家完成待處理交易 |
+| `POST` | `/transactions/{transaction_id}/cancel` | 任一交易參與者取消待處理交易 |
 
-`/health/db` 和商品路由需要 `Migration/00_init.sql` 的資料表已建立。開啟 `/docs` 後也能直接測試每個路由。
+資料庫相關路由需要先建立 `Migration/00_init.sql` 的資料表。開啟 `/docs` 後也能直接測試每個路由。
+
+若資料庫已執行過初始 schema，交易功能還需要執行一次 `Migration/02_transaction_quantity.sql`，為 `transactions` 加上購買數量欄位。新資料庫則先執行 `00_init.sql`，再執行 `02_transaction_quantity.sql`。
+
+註冊資料會存入 `users`，密碼以 Argon2 雜湊後保存，不會存明文。登入成功後，回應會附上 60 分鐘有效的 Bearer token。設定本機或部署環境的 `AUTH_TOKEN_SECRET` 為至少 32 個字元的隨機值；可以用 `python -c "import secrets; print(secrets.token_hex(32))"` 產生，並且不要把正式密鑰提交到 Git。
+
+註冊範例：
+
+```json
+{
+  "student_id": "123456789",
+  "college": "Example College",
+  "grade": "U2",
+  "username": "student",
+  "password": "a-long-password",
+  "email": "student@example.com"
+}
+```
+
+登入時傳入 `identifier`（帳號或 Email）和 `password`。需要登入的請求都要帶上 `Authorization: Bearer <access_token>`。建立對話時傳入 `good_id` 和第一則訊息 `content`；後端會從 token 取得買家身分、讀取商品賣家，並將對話及第一則訊息一起寫入資料庫。傳送後續訊息時只需傳 `content`，且只有該對話的買家或賣家可以傳送。新增商品也會使用 token 的使用者 ID 作為賣家 ID，不接受前端自行指定。
+
+### 商品搜尋、收藏和瀏覽紀錄
+
+`GET /goods` 保留既有 `page`、`page_size` 和回應格式，並支援以下選用參數：
+
+```text
+GET /goods?q=physics%20book&min_price=10&max_price=100&location=campus&tag=textbook&sort_by=price_asc
+```
+
+- `q`：在商品名稱或描述中搜尋。
+- `min_price`、`max_price`：價格下限和上限；下限不可大於上限。
+- `location`：地點部分符合搜尋。
+- `tag`：依標籤名稱精確篩選。
+- `sort_by`：`newest`（預設）、`price_asc` 或 `price_desc`。
+
+收藏需登入：`POST /favorites/{good_id}` 新增收藏、`DELETE /favorites/{good_id}` 取消收藏、`GET /favorites` 分頁取得收藏清單。已登入使用者開啟 `GET /goods/{good_id}` 時會記錄瀏覽；匿名瀏覽不寫入紀錄。`GET /browse-history` 需要登入，並分頁回傳該使用者的瀏覽紀錄。
+
+### 對話讀取和交易
+
+`GET /conversations` 回傳登入使用者參與的對話、最後一則訊息與未讀數。`GET /conversations/{conversation_id}/messages` 按訊息 ID 由舊到新分頁；只有買家或賣家能讀取，讀取到的對方訊息會標記為已讀。
+
+建立交易時傳入 `good_id` 和 `quantity`。系統會在同一個資料庫交易中鎖定商品、檢查庫存、扣除數量並建立 `pending` 交易；`transactions.price` 保存建立交易當下的單價。當庫存歸零時商品狀態改為 `sold`。買家或賣家都可取消待處理交易，取消會返還庫存；只有賣家可以將待處理交易標記為 `completed`。已取消或已完成的交易不能再次變更。此 API 只記錄交易狀態，不處理付款。
+
+註冊資料會存入 `users`，密碼以 Argon2 雜湊後保存，不會存明文。登入成功後，回應會附上短效 Bearer token。設定本機或部署環境的 `AUTH_TOKEN_SECRET` 為至少 32 個字元的隨機值；不要把正式密鑰提交到 Git。需要登入的請求都要帶上：
+
+```text
+Authorization: Bearer <access_token>
+```
+
+註冊範例：
+
+```json
+{
+  "student_id": "123456789",
+  "college": "Example College",
+  "grade": "U2",
+  "username": "student",
+  "password": "a-long-password",
+  "email": "student@example.com"
+}
+```
+
+登入時傳入 `identifier`（帳號或 Email）和 `password`。建立對話時只需傳 `good_id` 和第一則訊息 `content`；後端會從 token 取得買家身分、讀取商品賣家，並將對話及第一則訊息一起寫入資料庫。傳送後續訊息時只需傳 `content`，且只有該對話的買家或賣家可以傳送。新增商品也會使用 token 的使用者 ID 作為賣家 ID，不接受前端自行指定。
 
 ### 商品列表前端串接規格
 
@@ -376,9 +453,9 @@ API 的 URL、HTTP 方法、請求內容和回應格式合在一起，就是前�
 
 ## 12. 本專案目前的 API 注意事項
 
-目前後端尚未提供使用者註冊或登入路由。雖然資料庫有 `users` 表，但新增帳號前仍需實作輸入驗證、密碼雜湊和權限處理。
+使用者註冊、登入、新增商品和對話寫入路由已提供。正式部署時，請在本機 `.env.local` 或 Railway Variables 設定獨立且隨機的 `AUTH_TOKEN_SECRET`；密鑰遺失或更換後，先前簽發的 token 將失效。
 
-不要從前端直接讀寫使用者資料或將密碼明文儲存。
+前端不可直接連接 MySQL，也不可將密碼明文儲存或把 `AUTH_TOKEN_SECRET` 放入前端程式。
 
 ## 13. 建議學習順序
 
