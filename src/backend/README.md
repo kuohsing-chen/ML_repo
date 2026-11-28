@@ -21,6 +21,9 @@
 | `GET` | `/health/db` | MySQL 連線檢查 |
 | `GET` | `/goods` | 商品搜尋、篩選、排序與分頁 |
 | `GET` | `/goods/{good_id}` | 商品詳情；登入使用者查看時記錄瀏覽 |
+| `GET` | `/search` | 買家自然語言搜尋與智慧排序 |
+| `GET` | `/search/config` | 智慧搜尋宿舍清單與 AI 可用狀態 |
+| `POST` | `/search/image` | 選用 AI 圖片搜尋（multipart 欄位 `image`） |
 | `POST` | `/users/register` | 註冊 |
 | `POST` | `/auth/login` | 登入並取得 access token |
 | `POST` | `/goods` | 新增商品 |
@@ -45,6 +48,16 @@ Authorization: Bearer <access_token>
 
 `GET /goods` 支援 `q`、`min_price`、`max_price`、`location`、`tag` 和 `sort_by`。排序值為 `newest`、`price_asc`、`price_desc`；分頁使用 `page` 和 `page_size`，每頁限 20、50 或 100 項。互動式 API 文件可在服務啟動後開啟 `/docs`。
 
+### 買家智慧搜尋
+
+`GET /search` 支援 `q`、`location`、`min_price`、`max_price`、`badge`、`sort` 和 `limit`。搜尋會解析中文商品詞與預算，並依相關度、價格、宿舍距離、商品狀況、標籤及上架時間排序。`sort` 可用 `smart`、`price_asc`、`price_desc`、`nearest`、`newest`；`badge` 可用逗號分隔 `sweet`、`urgent`、`immediate`。
+
+```text
+GET /search?q=快考試了，有沒有300元以下的除濕機&location=男一舍&sort=smart
+```
+
+沒有 AI 設定時，規則式中文搜尋與排序仍可使用。若在 FastAPI 的 Railway service 設定 `OPENAI_API_KEY`，搜尋頁會提供明確的 AI 同意選項；只有使用者勾選並送出後，`/search?use_ai=true` 才會呼叫 OpenAI 做語意理解，`/search/image` 也要求 multipart 欄位 `use_ai=true` 才會辨識圖片。`OPENAI_BASE_URL` 可選擇設定相容 API 的 base URL。圖片限 JPG、PNG、WebP、GIF，且不超過 8 MB。
+
 ## 本機啟動
 
 需求：Python 3.14 以上、`uv`、已建立 schema 的 MySQL。
@@ -56,6 +69,8 @@ cp .env.example .env.local
 ```
 
 必填變數：`MYSQLHOST`、`MYSQLPORT`、`MYSQLUSER`、`MYSQLPASSWORD`、`MYSQLDATABASE` 和至少 32 個字元的隨機 `AUTH_TOKEN_SECRET`。`.env.local` 不可提交到 Git；正式密鑰不要放在前端。
+
+`OPENAI_API_KEY` 和 `OPENAI_BASE_URL` 為選用設定；若啟用 AI，請將金鑰存放在 Railway service variables 或本機 `.env.local`，不要提交金鑰。
 
 ### 團隊成員的資料庫設定
 

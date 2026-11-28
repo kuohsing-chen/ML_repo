@@ -1,0 +1,158 @@
+import unittest
+from datetime import datetime
+from decimal import Decimal
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from marketplace_api import main
+from marketplace_api import smart_search
+from marketplace_api.smart_search import cn_to_number, rank_goods, rule_intent
+
+
+def make_good(
+    good_id: int,
+    name: str,
+    price: int,
+    location: str,
+    tags: list[str] | None = None,
+    description: str = "",
+) -> dict[str, object]:
+    return {
+        "id": good_id,
+        "name": name,
+        "seller_id": 1,
+        "description": description,
+        "price": Decimal(price),
+        "quantity": 1,
+        "location": location,
+        "status": "available",
+        "created_at": datetime(2026, 11, 28),
+        "image_urls": [],
+        "tags": tags or [],
+    }
+
+
+class SmartSearchUnitTests(unittest.TestCase):
+    def test_chinese_numbers_and_natural_language_price(self) -> None:
+        self.assertEqual(cn_to_number("三百五"), 350)
+        self.assertEqual(cn_to_number("一千二"), 1200)
+
+        intent = rule_intent("快考試了，有沒有300元以下的除濕機或電風扇？")
+        self.assertEqual(intent["terms"], ["除濕機", "電風扇"])
+        self.assertEqual(intent["maxPrice"], 300)
+        self.assertTrue(intent["prefer"]["immediate"])
+
+    def test_price_range_and_free_search(self) -> None:
+        price_range = rule_intent("200到400元的吹風機")
+        self.assertEqual(price_range["minPrice"], 200)
+        self.assertEqual(price_range["maxPrice"], 400)
+        self.assertEqual(rule_intent("免費")["maxPrice"], 0)
+
+    def test_ai_intent_is_optional_and_falls_back_on_failure(self) -> None:
+        with (
+            patch.dict("os.environ", {"OPENAI_API_KEY": "test-key"}),
+            patch.object(
+                smart_search,
+                "_call_openai",
+                side_effect=ValueError("bad response"),
+            ) as call_ai,
+        ):
+            without_consent = smart_search.parse_intent("找一下乾燥機")
+            intent = smart_search.parse_intent("找一下乾燥機", use_ai=True)
+
+        call_ai.assert_called_once()
+        self.assertEqual(without_consent["source"], "rules")
+        self.assertEqual(intent["source"], "rules")
+        self.assertEqual(intent["terms"], ["乾燥機"])
+
+    def test_synonyms_and_category_content_matching(self) -> None:
+        goods = [
+            make_good(1, "小型乾燥機", 280, "女三舍"),
+            make_good(2, "財務管理 課本", 300, "男二舍"),
+            make_good(3, "統計學教科書", 200, "男一舍"),
+        ]
+        _, synonyms = rank_goods(goods, rule_intent("除濕機"))
+        self.assertEqual(synonyms[0]["name"], "小型乾燥機")
+
+        _, textbooks = rank_goods(goods, rule_intent("財金系財務管理課本"))
+        self.assertEqual(textbooks[0]["name"], "財務管理 課本")
+
+    def test_budget_is_hard_filter_and_badge_is_required(self) -> None:
+        goods = [
+            make_good(1, "除濕機", 500, "男一舍"),
+            make_good(2, "除濕機", 250, "男二舍", ["急售"]),
+        ]
+        _, results = rank_goods(goods, rule_intent("300元以下的除濕機"), badges=["urgent"])
+        self.assertEqual([good["id"] for good in results], [2])
+
+    def test_location_and_price_sorting(self) -> None:
+        goods = [
+            make_good(1, "電風扇", 300, "女一舍"),
+            make_good(2, "電風扇", 200, "男一舍"),
+        ]
+        _, nearby = rank_goods(
+            goods,
+            rule_intent("電風扇"),
+            location="男二舍",
+            sort="nearest",
+        )
+        self.assertEqual(nearby[0]["id"], 2)
+
+        _, cheapest = rank_goods(goods, rule_intent(""), sort="price_asc")
+        self.assertEqual([good["price"] for good in cheapest], [Decimal(200), Decimal(300)])
+
+
+class SmartSearchApiTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.client = TestClient(main.app)
+
+    def test_search_endpoint_returns_ranked_tagged_results(self) -> None:
+        good = make_good(1, "除濕機", 250, "男一舍", ["急售"])
+        row = {key: value for key, value in good.items() if key != "tags"}
+        with patch.object(
+            main,
+            "_query_database",
+            side_effect=[
+                [row],
+                [],
+                [{"good_id": 1, "name": "急售"}],
+            ],
+        ):
+            response = self.client.get("/search?q=300元以下的除濕機&badge=urgent")
+
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body["intent"]["maxPrice"], 300)
+        self.assertEqual(body["total"], 1)
+        self.assertEqual(body["results"][0]["tags"], ["急售"])
+        self.assertEqual(body["results"][0]["match"]["badges"], ["urgent"])
+
+    def test_search_rejects_reversed_price_range_without_querying_database(self) -> None:
+        with patch.object(main, "_query_database") as query:
+            response = self.client.get("/search?min_price=500&max_price=100")
+
+        self.assertEqual(response.status_code, 422)
+        query.assert_not_called()
+
+    def test_image_search_requires_ai_key(self) -> None:
+        with patch.dict("os.environ", {}, clear=True):
+            response = self.client.post(
+                "/search/image",
+                files={"image": ("item.png", b"image", "image/png")},
+            )
+
+        self.assertEqual(response.status_code, 501)
+
+    def test_image_search_requires_explicit_ai_consent(self) -> None:
+        with patch.dict("os.environ", {"OPENAI_API_KEY": "test-key"}):
+            response = self.client.post(
+                "/search/image",
+                files={"image": ("item.png", b"image", "image/png")},
+            )
+
+        self.assertEqual(response.status_code, 400)
+
+
+if __name__ == "__main__":
+    unittest.main()

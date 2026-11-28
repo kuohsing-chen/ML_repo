@@ -8,11 +8,19 @@ from enum import Enum, IntEnum
 import jwt
 import mysql.connector
 from mysql.connector import errorcode
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 from pwdlib import PasswordHash, exceptions
+
+from .smart_search import (
+    DORM_LIST,
+    ai_available,
+    parse_image_intent,
+    parse_intent,
+    rank_goods,
+)
 
 # 紀錄錯誤訊息
 logger = logging.getLogger(__name__)
@@ -522,6 +530,171 @@ def get_goods(
         page=page,
         page_size=page_size,
         has_next=has_next,
+    )
+
+
+def _load_search_candidates() -> list[dict[str, object]]:
+    rows = _query_database(
+        """
+        SELECT id, name, seller_id, description, price, quantity, location, status, created_at
+        FROM goods
+        WHERE status = 'available' AND quantity > 0
+        ORDER BY id DESC
+        LIMIT %s
+        """,
+        (1500,),
+    )
+    goods = _attach_image_urls(rows)
+    if not goods:
+        return []
+
+    ids = [good.id for good in goods]
+    placeholders = ", ".join(["%s"] * len(ids))
+    tag_rows = _query_database(
+        f"""
+        SELECT gt.good_id, t.name
+        FROM goods_tags gt
+        JOIN tags t ON t.id = gt.tag_id
+        WHERE gt.good_id IN ({placeholders})
+        ORDER BY t.id
+        """,
+        tuple(ids),
+    )
+    tags_by_id: dict[int, list[str]] = {good_id: [] for good_id in ids}
+    for row in tag_rows:
+        tags_by_id[int(row["good_id"])].append(str(row["name"]))
+
+    result = []
+    for good in goods:
+        item = good.model_dump()
+        item["tags"] = tags_by_id[good.id]
+        result.append(item)
+    return result
+
+
+def _search_response(
+    intent: dict[str, object],
+    *,
+    location: str | None,
+    sort: str,
+    badges: list[str],
+    min_price: Decimal | None,
+    max_price: Decimal | None,
+    limit: int,
+) -> dict[str, object]:
+    total, results = rank_goods(
+        _load_search_candidates(),
+        intent,
+        location=location,
+        sort=sort,
+        badges=badges,
+        min_price=min_price,
+        max_price=max_price,
+        limit=limit,
+    )
+    return {
+        "query": intent["raw"],
+        "intent": {
+            "terms": intent["terms"],
+            "synonyms": intent["synonyms"],
+            "maxPrice": max_price if max_price is not None else intent["maxPrice"],
+            "minPrice": min_price if min_price is not None else intent["minPrice"],
+            "prefer": intent["prefer"],
+            "summary": intent.get("summary"),
+            "source": intent["source"],
+        },
+        "sort": sort,
+        "total": total,
+        "results": results,
+    }
+
+
+@app.get("/search")
+def smart_search(
+    q: str = Query(default="", max_length=200),
+    location: str | None = Query(default=None, max_length=100),
+    sort: str = Query(default="smart"),
+    badge: str = Query(default=""),
+    use_ai: bool = Query(default=False),
+    min_price: Decimal | None = Query(default=None, ge=0),
+    max_price: Decimal | None = Query(default=None, ge=0),
+    limit: int = Query(default=60, ge=1, le=100),
+) -> dict[str, object]:
+    if min_price is not None and max_price is not None and min_price > max_price:
+        raise HTTPException(
+            status_code=422,
+            detail="min_price cannot be greater than max_price.",
+        )
+    sort_options = {"smart", "price_asc", "price_desc", "newest", "nearest"}
+    badge_options = {"sweet", "urgent", "immediate"}
+    selected_sort = sort if sort in sort_options else "smart"
+    selected_badges = [value for value in badge.split(",") if value in badge_options]
+    return _search_response(
+        parse_intent(q, use_ai=use_ai),
+        location=location,
+        sort=selected_sort,
+        badges=selected_badges,
+        min_price=min_price,
+        max_price=max_price,
+        limit=limit,
+    )
+
+
+@app.get("/search/config")
+def smart_search_config() -> dict[str, object]:
+    return {"dorms": DORM_LIST, "aiEnabled": ai_available()}
+
+
+@app.post("/search/image")
+def smart_image_search(
+    image: UploadFile = File(...),
+    text: str = Form(default="", max_length=200),
+    location: str | None = Form(default=None, max_length=100),
+    sort: str = Form(default="smart"),
+    badge: str = Form(default=""),
+    use_ai: bool = Form(default=False),
+    min_price: Decimal | None = Form(default=None, ge=0),
+    max_price: Decimal | None = Form(default=None, ge=0),
+    limit: int = Form(default=60, ge=1, le=100),
+) -> dict[str, object]:
+    if image.content_type not in {"image/jpeg", "image/png", "image/webp", "image/gif"}:
+        raise HTTPException(
+            status_code=400,
+            detail="只能上傳 JPG、PNG、WebP 或 GIF 圖片。",
+        )
+    image.file.seek(0, 2)
+    image_size = image.file.tell()
+    image.file.seek(0)
+    if image_size > 8 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="圖片太大（上限 8MB）。")
+    if not ai_available():
+        raise HTTPException(status_code=501, detail="圖片搜尋需要設定 OPENAI_API_KEY。")
+    if not use_ai:
+        raise HTTPException(
+            status_code=400,
+            detail="圖片搜尋前請先勾選同意將圖片送至 AI 服務辨識。",
+        )
+    if min_price is not None and max_price is not None and min_price > max_price:
+        raise HTTPException(
+            status_code=422,
+            detail="min_price cannot be greater than max_price.",
+        )
+    try:
+        intent = parse_image_intent(image.file.read(), image.content_type, text)
+    except (OSError, ValueError, KeyError) as error:
+        logger.exception("Image search intent parsing failed")
+        raise HTTPException(status_code=502, detail="圖片辨識服務目前無法使用。") from error
+    sort_options = {"smart", "price_asc", "price_desc", "newest", "nearest"}
+    badge_options = {"sweet", "urgent", "immediate"}
+    selected_badges = [value for value in badge.split(",") if value in badge_options]
+    return _search_response(
+        intent,
+        location=location,
+        sort=sort if sort in sort_options else "smart",
+        badges=selected_badges,
+        min_price=min_price,
+        max_price=max_price,
+        limit=limit,
     )
 
 

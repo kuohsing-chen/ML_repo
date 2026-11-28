@@ -1,6 +1,6 @@
 # 前端設計與 API 串接
 
-這份文件記錄目前 Marketplace API 的前端串接方式，供後續設計正式介面時使用。`index.html`、`styles.css`、`app.js` 是無框架的 API 測試頁，不是最終產品 UI。
+這份文件記錄目前 Marketplace API 的前端串接方式。`index.html`、`styles.css`、`app.js` 是以 `Buyer-Functions` 分支為基礎的買家智慧搜尋頁。
 
 ## 架構與本機測試
 
@@ -10,19 +10,19 @@
 
 瀏覽器只呼叫 API，不直接連 MySQL。資料庫帳號、密碼與 `AUTH_TOKEN_SECRET` 只能放在後端環境變數，不能放進前端檔案。
 
-從專案根目錄執行：
+從專案根目錄執行前端靜態伺服器：
 
 ```bash
 python3 -m http.server 5500 --directory src/frontend
 ```
 
-開啟 `http://127.0.0.1:5500`。測試頁預設呼叫：
+開啟 `http://127.0.0.1:5500`。搜尋頁預設呼叫：
 
 ```text
 https://marketplace-api-production-153a0a25.up.railway.app
 ```
 
-也可以在頁面上修改 API 位址。其他裝置使用此測試頁時，需取得專案並在該裝置啟動靜態伺服器；裝置不需要安裝後端或連資料庫。直接用 Swagger 測試時，開啟 API 網址加上 `/docs`。
+可展開「API 連線設定」修改 FastAPI 位址；設定只會儲存在目前瀏覽器。其他裝置使用頁面時，需在該裝置啟動靜態伺服器，並將其 origin 加入 FastAPI 的 `FRONTEND_ORIGINS`。瀏覽器不會直接連 MySQL。直接用 Swagger 測試時，開啟 API 網址加上 `/docs`。
 
 ## 帳號流程
 
@@ -63,7 +63,7 @@ https://marketplace-api-production-153a0a25.up.railway.app
 Authorization: Bearer <access_token>
 ```
 
-Token 有效時間為 60 分鐘。收到 `401` 時提示重新登入，不要把 token 印到畫面、錯誤訊息或 log。測試頁目前將 token 存在 `localStorage`；正式產品設計時，請另外評估 token 儲存方式與 XSS 防護。
+Token 有效時間為 60 分鐘。收到 `401` 時提示重新登入，不要把 token 印到畫面、錯誤訊息或 log。正式前端設計 token 儲存方式時，請另外評估 XSS 防護。
 
 ## 商品流程
 
@@ -113,6 +113,10 @@ GET /goods?page=1&page_size=20&q=課本&min_price=10&max_price=500&location=中�
 
 商品卡片可顯示名稱、價格、地點、庫存與第一張 `image_urls` 圖片；沒有圖片時顯示預設佔位圖。分頁按鈕依 `has_next` 啟用或停用。
 
+### 買家智慧搜尋頁
+
+`index.html` 呼叫 `GET /search`，支援自然語言商品與價格解析、同義詞、宿舍距離排序、價格排序及急售標籤篩選。頁面也提供瀏覽器語音輸入；`POST /search/image` 圖片搜尋則需要在 FastAPI Railway service 設定 `OPENAI_API_KEY`。使用者必須勾選 AI 同意選項，文字或圖片才會傳送到所設定的 AI 服務；不勾選時仍可使用規則式搜尋。
+
 ### 刊登商品
 
 登入後呼叫 `POST /goods`，並帶上 Bearer token：
@@ -142,4 +146,4 @@ GET /goods?page=1&page_size=20&q=課本&min_price=10&max_price=500&location=中�
 
 後端預設允許 `http://localhost:5500` 和 `http://127.0.0.1:5500`。若日後把前端放到其他網域，需在 FastAPI Railway service 的 `FRONTEND_ORIGINS` 設定該前端的完整 origin（含 scheme、host、port）；多個 origin 用逗號分隔。CORS 是瀏覽器限制，不是 API 身分驗證。
 
-測試頁的範例資料都是虛構資料，但送出後會寫入 Railway 共用資料庫並保留。測試商品會標示「API 測試」及「請勿購買」；不要輸入真實密碼或個人資料。API 目前沒有刪除帳號或商品的測試清理路由。
+買家智慧搜尋頁只讀取商品，不會建立或修改資料。註冊、刊登與其他寫入 API 仍會更新其連接的資料庫；測試時不要輸入真實密碼或不必要的個人資料。
