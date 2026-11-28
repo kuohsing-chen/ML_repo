@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>找東西 · SmartDorm</title>
+  <link rel="stylesheet" href="/css/common.css">
+  <link rel="stylesheet" href="/css/search.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap">
+      <strong class="brand">SmartDorm</strong>
+      <span class="topbar-title">找東西</span>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <form id="searchForm" class="searchbox" role="search">
+      <input id="q" type="search" enterkeyhint="search" autocomplete="off"
+             placeholder="想找什麼？例如：300 元以下的除濕機或電風扇" aria-label="搜尋">
+      <button type="button" class="icon-btn" id="micBtn" aria-label="語音搜尋" title="語音搜尋" hidden>🎤</button>
+      <button type="button" class="icon-btn" id="camBtn" aria-label="用圖片搜尋" title="用圖片搜尋" hidden>📷</button>
+      <input type="file" id="imgInput" accept="image/*" hidden>
+      <button type="submit" class="go" aria-label="搜尋">搜尋</button>
+    </form>
+
+    <div class="examples" id="examples">
+      <button type="button">有沒有 300 元以下的除濕機或電風扇？</button>
+      <button type="button">快考試了，有沒有財金系財務管理課本？</button>
+      <button type="button">附近便宜的收納櫃</button>
+      <button type="button">免費</button>
+    </div>
+
+    <div class="imgchip" id="imgChip" hidden>
+      <img id="imgThumb" alt="">
+      <span>用圖片找相似商品</span>
+      <button type="button" id="imgClear" aria-label="取消圖片搜尋">×</button>
+    </div>
+
+    <section class="controls" aria-label="篩選與排序">
+      <label class="ctl">
+        <span>我的宿舍</span>
+        <select id="location"><option value="">不指定</option></select>
+      </label>
+      <label class="ctl">
+        <span>排序</span>
+        <select id="sort">
+          <option value="smart">✨ 智慧推薦</option>
+          <option value="price_asc">價格低到高</option>
+          <option value="price_desc">價格高到低</option>
+          <option value="nearest">距離最近</option>
+          <option value="newest">最新上架</option>
+        </select>
+      </label>
+      <label class="ctl budget">
+        <span>預算上限</span>
+        <input id="maxPrice" type="number" inputmode="numeric" min="0" placeholder="不限">
+      </label>
+    </section>
+
+    <div class="filters" id="filters" aria-label="快速篩選">
+      <button type="button" class="chip" data-badge="sweet">🍬 甜甜價</button>
+      <button type="button" class="chip" data-badge="urgent">⏰ 急售</button>
+      <button type="button" class="chip" data-badge="immediate">⚡ 可立即取貨</button>
+    </div>
+
+    <div class="intent" id="intent" hidden></div>
+
+    <p class="count" id="count" aria-live="polite"></p>
+    <div id="results" class="results"></div>
+    <div id="empty" class="empty" hidden></div>
+  </main>
+
+  <div class="toast" id="toast" role="status"></div>
+  <script src="/js/search.js"></script>
+</body>
+</html>

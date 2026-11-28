@@ -1,0 +1,53 @@
+/* ==========================================================
+   共用設計變數（Design Tokens）
+   最後「總 UI」統一美術時，只要改這個檔案的變數，
+   所有頁面的顏色、圓角、字體就會一起改變。
+   其他組員的頁面也請 <link> 這個檔案並使用這些變數。
+   ========================================================== */
+:root {
+  --c-bg: #f6f4ef;
+  --c-surface: #ffffff;
+  --c-text: #1f2a24;
+  --c-muted: #6b776f;
+  --c-line: #e3dfd5;
+  --c-primary: #2f7d5b;
+  --c-primary-dark: #236346;
+  --c-primary-soft: #e3f1ea;
+  --c-accent: #f2a33a;
+  --c-danger: #c8453b;
+
+  --radius: 16px;
+  --radius-sm: 10px;
+  --shadow: 0 2px 10px rgba(31, 42, 36, 0.07);
+  --font: 'Noto Sans TC', -apple-system, BlinkMacSystemFont, 'PingFang TC', 'Microsoft JhengHei', sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+/* 讓 hidden 屬性永遠有效（避免被 .btn 等 display 規則蓋掉） */
+[hidden] { display: none !important; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  background: var(--c-bg);
+  color: var(--c-text);
+  font-family: var(--font);
+  font-size: 16px;
+  line-height: 1.6;
+}
+
+button, input, select, textarea { font: inherit; color: inherit; }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 44px; padding: 0 18px;
+  border: 1.5px solid var(--c-line); border-radius: 999px;
+  background: var(--c-surface); cursor: pointer; font-weight: 600;
+  transition: transform .08s, background .15s, border-color .15s;
+}
+.btn:active { transform: scale(.97); }
+.btn:disabled { opacity: .55; cursor: not-allowed; }
+.btn-primary { background: var(--c-primary); border-color: var(--c-primary); color: #fff; }
+.btn-primary:hover:not(:disabled) { filter: brightness(.93); }
