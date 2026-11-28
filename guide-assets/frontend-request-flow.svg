@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="330" viewBox="0 0 1100 330" role="img" aria-labelledby="title description">
+  <title id="title">前端向後端請求資料的流程</title>
+  <desc id="description">使用者按下按鈕，JavaScript 發出 fetch 請求，FastAPI 回傳 JSON，JavaScript 將結果更新到網頁。</desc>
+  <defs>
+    <marker id="flow-arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#475569"/>
+    </marker>
+    <style>
+      .title { font: 700 22px sans-serif; fill: #0f172a; }
+      .label { font: 700 18px sans-serif; fill: #0f172a; }
+      .text { font: 15px sans-serif; fill: #334155; }
+      .step { font: 700 14px sans-serif; fill: #475569; }
+    </style>
+  </defs>
+  <rect width="1100" height="330" rx="18" fill="#f8fafc"/>
+  <text x="550" y="42" text-anchor="middle" class="title">按一下按鈕，資料如何往返？</text>
+
+  <rect x="25" y="95" width="185" height="150" rx="14" fill="#dbeafe" stroke="#60a5fa" stroke-width="2"/>
+  <text x="117" y="130" text-anchor="middle" class="step">第 1 步</text>
+  <text x="117" y="165" text-anchor="middle" class="label">使用者</text>
+  <text x="117" y="198" text-anchor="middle" class="text">按下測試按鈕</text>
+
+  <rect x="245" y="95" width="205" height="150" rx="14" fill="#e0e7ff" stroke="#818cf8" stroke-width="2"/>
+  <text x="347" y="130" text-anchor="middle" class="step">第 2 步</text>
+  <text x="347" y="165" text-anchor="middle" class="label">JavaScript</text>
+  <text x="347" y="198" text-anchor="middle" class="text">fetch() 發出請求</text>
+
+  <rect x="490" y="95" width="205" height="150" rx="14" fill="#dcfce7" stroke="#4ade80" stroke-width="2"/>
+  <text x="592" y="130" text-anchor="middle" class="step">第 3 步</text>
+  <text x="592" y="165" text-anchor="middle" class="label">FastAPI</text>
+  <text x="592" y="198" text-anchor="middle" class="text">處理 /health 請求</text>
+
+  <rect x="735" y="95" width="160" height="150" rx="14" fill="#fef3c7" stroke="#fbbf24" stroke-width="2"/>
+  <text x="815" y="130" text-anchor="middle" class="step">第 4 步</text>
+  <text x="815" y="165" text-anchor="middle" class="label">JSON</text>
+  <text x="815" y="198" text-anchor="middle" class="text">{"status":"ok"}</text>
+
+  <rect x="935" y="95" width="145" height="150" rx="14" fill="#dbeafe" stroke="#60a5fa" stroke-width="2"/>
+  <text x="1007" y="130" text-anchor="middle" class="step">第 5 步</text>
+  <text x="1007" y="165" text-anchor="middle" class="label">頁面</text>
+  <text x="1007" y="198" text-anchor="middle" class="text">顯示結果</text>
+
+  <path d="M212 170 H235" stroke="#475569" stroke-width="3" marker-end="url(#flow-arrow)"/>
+  <path d="M452 170 H480" stroke="#475569" stroke-width="3" marker-end="url(#flow-arrow)"/>
+  <path d="M697 170 H725" stroke="#475569" stroke-width="3" marker-end="url(#flow-arrow)"/>
+  <path d="M897 170 H925" stroke="#475569" stroke-width="3" marker-end="url(#flow-arrow)"/>
+  <text x="550" y="290" text-anchor="middle" class="text">後端回覆後，JavaScript 讀取資料，再更新畫面</text>
+</svg>
