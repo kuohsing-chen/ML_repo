@@ -329,14 +329,5 @@ $("nextPage").addEventListener("click", () => {
   updatePageUrl();
   loadFavorites();
 });
-$("logoutButton").addEventListener("click", () => {
-  try {
-    sessionStorage.removeItem("marketplace_access_token");
-  } catch {
-    setError("瀏覽器未允許清除登入憑證，無法登出。");
-    return;
-  }
-  location.replace("index.html");
-});
 
 loadFavorites();

@@ -3,36 +3,18 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>商品詳情 · SmartDorm</title>
+    <title>商品詳情 · NCU Marketplace</title>
     <link rel="stylesheet" href="styles.css">
   </head>
   <body>
-    <header class="topbar">
-      <div class="wrap">
-        <strong class="brand">SmartDorm</strong>
-        <span class="topbar-title">商品詳情</span>
-        <button class="mobile-menu-toggle" type="button" aria-label="開啟導覽選單" aria-controls="mainNavigation" aria-expanded="false">
-          <span aria-hidden="true">☰</span>
-        </button>
-        <nav id="mainNavigation" class="topbar-actions" aria-label="主要導覽">
-          <a class="topbar-action" href="index.html">找東西</a>
-          <a class="topbar-action" href="favorites.html">收藏</a>
-          <a class="topbar-action" href="messages.html">訊息</a>
-          <a class="topbar-action" href="sell.html">上架</a>
-          <a class="topbar-action" href="login.html">登入</a>
-        </nav>
-      </div>
-    </header>
+    <div class="shell">
+    <header id="siteHeader" class="site-nav"></header>
 
     <main class="wrap good-detail-page">
-      <details class="api-settings">
-        <summary>API 連線設定</summary>
-        <label for="apiUrl">FastAPI 服務網址</label>
-        <input id="apiUrl" type="url" autocomplete="url">
-        <p>與其他前端頁面共用此瀏覽器的 API 設定。</p>
-      </details>
-
-      <a id="backLink" class="good-back-link" href="index.html">← 返回商品列表</a>
+      <div class="subpage-bar">
+        <a id="backLink" class="good-back-link" href="index.html">← 返回商品列表</a>
+        <span class="subpage-title">商品詳情</span>
+      </div>
       <p id="goodStatus" class="count" aria-live="polite">讀取商品中…</p>
       <p id="goodError" class="form-message error" role="alert" hidden></p>
 
@@ -65,10 +47,18 @@
           </div>
         </section>
       </article>
+
+      <details class="api-settings">
+        <summary>API 連線設定</summary>
+        <label for="apiUrl">FastAPI 服務網址</label>
+        <input id="apiUrl" type="url" autocomplete="url">
+        <p>與其他前端頁面共用此瀏覽器的 API 設定。</p>
+      </details>
     </main>
+    </div>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
-    <script src="good.js"></script>
     <script src="navigation.js"></script>
+    <script src="good.js"></script>
   </body>
 </html>

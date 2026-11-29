@@ -1,0 +1,400 @@
+/* ==========================================================================
+   首頁與商品卡片：置中搜尋、膠囊篩選列、商品網格、無限捲動
+   賣家中心與收藏頁共用同一套商品卡片。
+   ========================================================================== */
+
+.hero-search {
+  position: relative;
+  z-index: var(--z-sticky);
+  max-width: 780px;
+  margin: 20px auto 34px;
+  text-align: center;
+}
+
+.hero-title {
+  margin: 0 0 22px;
+  font-size: clamp(1.9rem, 3.6vw, 2.55rem);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.hero-title span {
+  color: var(--accent-primary);
+}
+
+.search-pill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 6px 6px 18px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
+  transition:
+    border-color var(--duration-base) var(--ease-standard),
+    box-shadow var(--duration-base) var(--ease-standard);
+}
+
+.search-pill:hover {
+  border-color: var(--color-green-300);
+  box-shadow: var(--shadow-md);
+}
+
+.search-pill:focus-within {
+  border-color: var(--accent-primary);
+  background: #fff;
+  box-shadow: var(--focus-ring), var(--shadow-md);
+}
+
+.search-pill-icon {
+  flex: none;
+  color: var(--color-green-600);
+  user-select: none;
+}
+
+.search-pill input[type="search"] {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 6px;
+  border: 0;
+  outline: none;
+  background: transparent;
+}
+
+.search-pill .go {
+  flex: none;
+  min-height: 42px;
+  padding: 0 22px;
+}
+
+.examples {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.examples button {
+  padding: 5px 12px;
+  border: 1px dashed var(--border-default);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.examples button:hover {
+  border-color: var(--accent-primary);
+  background: var(--color-green-50);
+  color: var(--accent-primary);
+}
+
+.hero-search .ai-consent {
+  justify-content: center;
+}
+
+.hero-search .imgchip {
+  text-align: left;
+}
+
+/* --- 篩選列 --- */
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.pill-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+  color: var(--color-green-700);
+  font-size: var(--text-xs);
+  font-weight: 700;
+}
+
+.pill-field:focus-within {
+  border-color: var(--accent-primary);
+  box-shadow: var(--focus-ring);
+}
+
+.pill-field select,
+.pill-field input {
+  min-height: 34px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--color-text-primary);
+  font-size: var(--text-sm);
+}
+
+.pill-field input {
+  width: 92px;
+}
+
+.sort-dropdown {
+  position: relative;
+  min-width: 158px;
+}
+
+.sort-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+  color: var(--color-green-700);
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+
+.sort-trigger:hover,
+.sort-trigger[aria-expanded="true"] {
+  border-color: var(--accent-primary);
+  background: var(--color-green-50);
+}
+
+.sort-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  left: 0;
+  display: grid;
+  gap: 3px;
+  padding: 6px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-md);
+  animation: modalPop var(--duration-base) var(--ease-spring);
+}
+
+.sort-option {
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-align: left;
+}
+
+.sort-option:hover,
+.sort-option:focus-visible {
+  background: var(--color-green-50);
+  color: var(--color-green-600);
+}
+
+.sort-option[aria-selected="true"] {
+  border-color: var(--color-green-200);
+  background: var(--color-green-100);
+  color: var(--color-green-700);
+  font-weight: 700;
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.home .intent {
+  margin: 0 0 20px;
+}
+
+.recommend-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.recommend-header h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+}
+
+.recommend-header .count {
+  margin: 0;
+  font-size: var(--text-xs);
+}
+
+/* --- 商品網格與卡片 --- */
+.results {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-xs);
+  /* backwards：進場結束後不鎖住 transform，滑鼠懸停才能浮起 */
+  animation: cardReveal var(--duration-slow) var(--ease-standard) backwards;
+  transition:
+    transform var(--duration-base) var(--ease-standard),
+    border-color var(--duration-base) var(--ease-standard),
+    box-shadow var(--duration-base) var(--ease-standard);
+}
+
+.card:nth-child(3n + 2) {
+  animation-delay: 45ms;
+}
+
+.card:nth-child(3n) {
+  animation-delay: 90ms;
+}
+
+.card:hover {
+  border-color: var(--color-green-200);
+  box-shadow: var(--shadow-md);
+  transform: translateY(-4px);
+}
+
+.good-card-image-link {
+  display: block;
+  width: 100%;
+}
+
+.cover {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 192px;
+  overflow: hidden;
+  background: var(--color-cream-200);
+  font-size: 48px;
+}
+
+.cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 420ms var(--ease-standard);
+}
+
+.card:hover .cover img {
+  transform: scale(1.045);
+}
+
+.card .body {
+  gap: 6px;
+  padding: 16px;
+}
+
+.good-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 10px;
+}
+
+.good-card-actions button {
+  flex: 1 1 auto;
+  min-height: 38px;
+  margin: 0;
+  padding: 6px 12px;
+  white-space: nowrap;
+}
+
+.price {
+  font-size: 1.2rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- 無限捲動狀態 --- */
+.scroll-sentinel {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 64px;
+  margin-top: 26px;
+}
+
+.feed-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 18px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.feed-end {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  max-width: 460px;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.feed-end::before,
+.feed-end::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--border-default), transparent);
+}
+
+@media (max-width: 920px) {
+  .results {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 620px) {
+  .hero-search {
+    margin: 10px auto 24px;
+  }
+
+  .search-pill {
+    padding-left: 14px;
+  }
+
+  .search-pill-icon {
+    display: none;
+  }
+
+  .search-pill .go {
+    padding: 0 14px;
+  }
+
+  .results {
+    grid-template-columns: 1fr;
+  }
+}

@@ -3,26 +3,18 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>建立帳號 · SmartDorm</title>
+    <title>建立帳號 · NCU Marketplace</title>
     <link rel="stylesheet" href="styles.css">
   </head>
   <body>
-    <header class="topbar">
-      <div class="wrap">
-        <strong class="brand">SmartDorm</strong>
-        <span class="topbar-title">建立帳號</span>
-        <a class="topbar-action" href="index.html">回搜尋</a>
-      </div>
-    </header>
+    <div class="shell">
+    <header id="siteHeader" class="site-nav"></header>
 
     <main class="wrap register-main">
-      <details class="api-settings">
-        <summary>API 連線設定</summary>
-        <label for="apiUrl">FastAPI 服務網址</label>
-        <input id="apiUrl" type="url" autocomplete="url">
-        <p>預設連線至 Railway；修改後會儲存在此瀏覽器。</p>
-      </details>
-
+      <div class="subpage-bar">
+        <a class="back-home-btn" href="index.html">← 返回商品推薦</a>
+        <span class="subpage-title">建立帳號</span>
+      </div>
       <section class="registration-card">
         <h1>建立你的校園二手帳號</h1>
         <p class="registration-intro">填寫以下資料完成註冊。註冊成功後不會自動登入。</p>
@@ -128,7 +120,16 @@
 
         <p class="registration-footer">已有帳號？<a href="login.html">登入</a></p>
       </section>
+
+      <details class="api-settings">
+        <summary>API 連線設定</summary>
+        <label for="apiUrl">FastAPI 服務網址</label>
+        <input id="apiUrl" type="url" autocomplete="url">
+        <p>預設連線至 Railway；修改後會儲存在此瀏覽器。</p>
+      </details>
     </main>
+    </div>
+    <script src="navigation.js"></script>
     <script src="register.js"></script>
   </body>
 </html>

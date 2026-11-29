@@ -3,37 +3,18 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>訊息 · SmartDorm</title>
+    <title>訊息 · NCU Marketplace</title>
     <link rel="stylesheet" href="styles.css">
   </head>
   <body>
-    <header class="topbar">
-      <div class="wrap">
-        <strong class="brand">SmartDorm</strong>
-        <span class="topbar-title">訊息</span>
-        <button class="mobile-menu-toggle" type="button" aria-label="開啟導覽選單" aria-controls="mainNavigation" aria-expanded="false">
-          <span aria-hidden="true">☰</span>
-        </button>
-        <nav id="mainNavigation" class="topbar-actions" aria-label="主要導覽">
-          <a class="topbar-action" href="index.html">找東西</a>
-          <a class="topbar-action" href="favorites.html">收藏</a>
-          <a class="topbar-action" href="purchase.html">購買</a>
-          <a class="topbar-action" href="sell.html">上架</a>
-          <button id="logoutButton" class="topbar-action topbar-action-button" type="button">
-            登出
-          </button>
-        </nav>
-      </div>
-    </header>
+    <div class="shell">
+    <header id="siteHeader" class="site-nav"></header>
 
     <main class="wrap">
-      <details class="api-settings">
-        <summary>API 連線設定</summary>
-        <label for="apiUrl">FastAPI 服務網址</label>
-        <input id="apiUrl" type="url" autocomplete="url">
-        <p>與其他前端頁面共用此瀏覽器的 API 設定。</p>
-      </details>
-
+      <div class="subpage-bar">
+        <a class="back-home-btn" href="index.html">← 返回商品推薦</a>
+        <span class="subpage-title">買賣家對話</span>
+      </div>
       <section class="messages-layout" aria-label="訊息中心">
         <aside class="conversation-panel">
           <div class="conversation-heading">
@@ -85,10 +66,18 @@
           </form>
         </section>
       </section>
+
+      <details class="api-settings">
+        <summary>API 連線設定</summary>
+        <label for="apiUrl">FastAPI 服務網址</label>
+        <input id="apiUrl" type="url" autocomplete="url">
+        <p>與其他前端頁面共用此瀏覽器的 API 設定。</p>
+      </details>
     </main>
+    </div>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
-    <script src="messages.js"></script>
     <script src="navigation.js"></script>
+    <script src="messages.js"></script>
   </body>
 </html>

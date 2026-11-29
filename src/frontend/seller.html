@@ -3,27 +3,18 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>賣家中心 · SmartDorm</title>
+    <title>賣家中心 · NCU Marketplace</title>
     <link rel="stylesheet" href="styles.css">
   </head>
   <body>
-    <header class="topbar">
-      <div class="wrap">
-        <strong class="brand">SmartDorm</strong>
-        <span class="topbar-title">賣家中心</span>
-        <a class="topbar-action" href="sell.html">上架</a>
-        <a class="topbar-action" href="index.html">回搜尋</a>
-      </div>
-    </header>
+    <div class="shell">
+    <header id="siteHeader" class="site-nav"></header>
 
     <main class="wrap">
-      <details class="api-settings">
-        <summary>API 連線設定</summary>
-        <label for="apiUrl">FastAPI 服務網址</label>
-        <input id="apiUrl" type="url" autocomplete="url">
-        <p>與其他前端頁面共用此瀏覽器的 API 設定。</p>
-      </details>
-
+      <div class="subpage-bar">
+        <a class="back-home-btn" href="index.html">← 返回商品推薦</a>
+        <span class="subpage-title">賣家中心</span>
+      </div>
       <p id="loginRequired" class="form-message error" hidden>
         此頁面需要登入；請先<a href="login.html">登入</a>，登入後會返回此頁面。
       </p>
@@ -49,7 +40,16 @@
       <p id="sellerCount" class="count" aria-live="polite"></p>
       <div id="sellerList" class="results"></div>
       <div id="sellerEmpty" class="empty" hidden></div>
+
+      <details class="api-settings">
+        <summary>API 連線設定</summary>
+        <label for="apiUrl">FastAPI 服務網址</label>
+        <input id="apiUrl" type="url" autocomplete="url">
+        <p>與其他前端頁面共用此瀏覽器的 API 設定。</p>
+      </details>
     </main>
+    </div>
+    <script src="navigation.js"></script>
     <script src="seller.js"></script>
   </body>
 </html>

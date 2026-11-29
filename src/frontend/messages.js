@@ -504,15 +504,6 @@ $("refreshInbox").addEventListener("click", refreshInbox);
 $("refreshMessages").addEventListener("click", () => refreshMessages());
 $("loadMoreConversations").addEventListener("click", () => loadInbox(true));
 $("messageForm").addEventListener("submit", submitMessage);
-$("logoutButton").addEventListener("click", () => {
-  try {
-    sessionStorage.removeItem("marketplace_access_token");
-  } catch {
-    setInboxError("瀏覽器未允許清除登入憑證，無法登出。");
-    return;
-  }
-  location.replace("index.html");
-});
 window.addEventListener("popstate", initializeSafely);
 
 initializeSafely();

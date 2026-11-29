@@ -3,136 +3,99 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>找東西 · SmartDorm</title>
+    <title>NCU Marketplace｜校園二手市集</title>
     <link rel="stylesheet" href="styles.css">
   </head>
   <body>
-    <header class="topbar">
-      <div class="wrap">
-        <strong class="brand">SmartDorm</strong>
-        <span class="topbar-title">找東西</span>
-        <button
-          class="mobile-menu-toggle"
-          type="button"
-          aria-label="開啟導覽選單"
-          aria-controls="signedOutActions signedInActions"
-          aria-expanded="false"
-        >
-          <span aria-hidden="true">☰</span>
-        </button>
-        <nav id="signedOutActions" class="topbar-actions" aria-label="帳號與刊登">
-          <a class="topbar-action" href="login.html">登入</a>
-          <a class="topbar-action" href="register.html">註冊</a>
-          <a class="topbar-action" href="sell.html">上架</a>
-        </nav>
-        <div id="signedInActions" class="topbar-actions account-actions" hidden>
-          <a class="topbar-action" href="favorites.html">收藏</a>
-          <a class="topbar-action" href="messages.html">訊息</a>
-          <a class="topbar-action" href="purchase.html">購買</a>
-          <a class="topbar-action" href="sell.html">上架</a>
-          <a class="topbar-action" href="seller.html">賣家中心</a>
-          <div id="accountArea" class="account-area">
-            <button
-              id="accountToggle"
-              class="avatar-button"
-              type="button"
-              aria-label="帳號選單"
-              aria-controls="accountDropdown"
-              aria-expanded="false"
-            >
-              <img id="accountAvatar" alt="" hidden>
-              <span id="accountInitial" aria-hidden="true">?</span>
+    <div id="loadingBar" class="loading-bar" aria-hidden="true"></div>
+    <div class="shell">
+    <header id="siteHeader" class="site-nav"></header>
+
+    <main class="home">
+      <div class="hero-search">
+        <h1 class="hero-title">中大<span>校園二手市集</span></h1>
+
+        <form id="searchForm" class="search-pill" role="search">
+          <span class="search-pill-icon" aria-hidden="true">⌕</span>
+          <input id="q" type="search" enterkeyhint="search" autocomplete="off"
+                 placeholder="想找什麼？例如：300 元以下的除濕機或電風扇" aria-label="搜尋">
+          <button type="button" class="icon-btn" id="micBtn" aria-label="語音搜尋" title="語音搜尋" hidden>🎤</button>
+          <button type="button" class="icon-btn" id="camBtn" aria-label="用圖片搜尋" title="用圖片搜尋" hidden>📷</button>
+          <input type="file" id="imgInput" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
+          <button type="submit" id="searchButton" class="go" aria-label="搜尋">搜尋</button>
+        </form>
+
+        <div class="examples" id="examples">
+          <button type="button">有沒有 300 元以下的除濕機或電風扇？</button>
+          <button type="button">快考試了，有沒有財金系財務管理課本？</button>
+          <button type="button">附近便宜的收納櫃</button>
+          <button type="button">免費</button>
+        </div>
+
+        <label class="ai-consent" id="aiConsentRow" hidden>
+          <input id="aiConsent" type="checkbox">
+          <span>我同意將搜尋文字或圖片送到已設定的 AI 服務進行理解／辨識</span>
+        </label>
+
+        <div class="imgchip" id="imgChip" hidden>
+          <img id="imgThumb" alt="">
+          <span>用圖片找相似商品</span>
+          <button type="button" id="imgClear" aria-label="取消圖片搜尋">×</button>
+        </div>
+
+        <section class="controls" aria-label="篩選與排序">
+          <label class="pill-field">
+            <span>我的宿舍</span>
+            <select id="location"><option value="">不指定</option></select>
+          </label>
+          <label class="pill-field">
+            <span>預算上限 NT$</span>
+            <input id="maxPrice" type="number" inputmode="numeric" min="0" placeholder="不限">
+          </label>
+          <div id="sortDropdown" class="sort-dropdown">
+            <select id="sort" hidden>
+              <option value="smart">✨ 智慧推薦</option>
+              <option value="price_asc">價格低到高</option>
+              <option value="price_desc">價格高到低</option>
+              <option value="nearest">距離最近</option>
+              <option value="newest">最新上架</option>
+            </select>
+            <button id="sortTrigger" class="sort-trigger" type="button"
+                    aria-haspopup="listbox" aria-expanded="false" aria-controls="sortMenu">
+              <span id="sortLabel">✨ 智慧推薦</span>
+              <span aria-hidden="true">▾</span>
             </button>
-            <div id="accountDropdown" class="account-dropdown" hidden>
-              <span id="accountName" class="account-name"></span>
-              <button id="chooseAvatarButton" class="account-menu-action" type="button">
-                更換頭像
-              </button>
-              <input
-                id="avatarInput"
-                type="file"
-                accept="image/jpeg,image/png,image/webp,image/gif"
-                hidden
-              >
-              <button id="logoutButton" class="account-menu-action" type="button">
-                登出
-              </button>
-            </div>
+            <div id="sortMenu" class="sort-menu" role="listbox" aria-label="商品排序" hidden></div>
           </div>
+        </section>
+
+        <div class="filters" id="filters" aria-label="快速篩選">
+          <button type="button" class="chip" data-badge="sweet">🍬 甜甜價</button>
+          <button type="button" class="chip" data-badge="urgent">⏰ 急售</button>
+          <button type="button" class="chip" data-badge="immediate">⚡ 可立即取貨</button>
         </div>
       </div>
-    </header>
 
-    <main class="wrap">
+      <div class="intent" id="intent" hidden></div>
+
+      <div class="recommend-header">
+        <h2>為你推薦</h2>
+        <p class="count" id="count" aria-live="polite"></p>
+      </div>
+      <div id="results" class="results"></div>
+      <div id="empty" class="empty" hidden></div>
+      <div id="scrollSentinel" class="scroll-sentinel" aria-live="polite"></div>
+
       <details class="api-settings">
         <summary>API 連線設定</summary>
         <label for="apiUrl">FastAPI 服務網址</label>
         <input id="apiUrl" type="url" autocomplete="url">
         <p>預設連線至 Railway；修改後會儲存在此瀏覽器。</p>
       </details>
-
-      <form id="searchForm" class="searchbox" role="search">
-        <input id="q" type="search" enterkeyhint="search" autocomplete="off"
-               placeholder="想找什麼？例如：300 元以下的除濕機或電風扇" aria-label="搜尋">
-        <button type="button" class="icon-btn" id="micBtn" aria-label="語音搜尋" title="語音搜尋" hidden>🎤</button>
-        <button type="button" class="icon-btn" id="camBtn" aria-label="用圖片搜尋" title="用圖片搜尋" hidden>📷</button>
-        <input type="file" id="imgInput" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
-        <button type="submit" class="go" aria-label="搜尋">搜尋</button>
-      </form>
-
-      <div class="examples" id="examples">
-        <button type="button">有沒有 300 元以下的除濕機或電風扇？</button>
-        <button type="button">快考試了，有沒有財金系財務管理課本？</button>
-        <button type="button">附近便宜的收納櫃</button>
-        <button type="button">免費</button>
-      </div>
-
-      <label class="ai-consent" id="aiConsentRow" hidden>
-        <input id="aiConsent" type="checkbox">
-        <span>我同意將搜尋文字或圖片送到已設定的 AI 服務進行理解／辨識</span>
-      </label>
-
-      <div class="imgchip" id="imgChip" hidden>
-        <img id="imgThumb" alt="">
-        <span>用圖片找相似商品</span>
-        <button type="button" id="imgClear" aria-label="取消圖片搜尋">×</button>
-      </div>
-
-      <section class="controls" aria-label="篩選與排序">
-        <label class="ctl">
-          <span>我的宿舍</span>
-          <select id="location"><option value="">不指定</option></select>
-        </label>
-        <label class="ctl">
-          <span>排序</span>
-          <select id="sort">
-            <option value="smart">✨ 智慧推薦</option>
-            <option value="price_asc">價格低到高</option>
-            <option value="price_desc">價格高到低</option>
-            <option value="nearest">距離最近</option>
-            <option value="newest">最新上架</option>
-          </select>
-        </label>
-        <label class="ctl budget">
-          <span>預算上限</span>
-          <input id="maxPrice" type="number" inputmode="numeric" min="0" placeholder="不限">
-        </label>
-      </section>
-
-      <div class="filters" id="filters" aria-label="快速篩選">
-        <button type="button" class="chip" data-badge="sweet">🍬 甜甜價</button>
-        <button type="button" class="chip" data-badge="urgent">⏰ 急售</button>
-        <button type="button" class="chip" data-badge="immediate">⚡ 可立即取貨</button>
-      </div>
-
-      <div class="intent" id="intent" hidden></div>
-
-      <p class="count" id="count" aria-live="polite"></p>
-      <div id="results" class="results"></div>
-      <div id="empty" class="empty" hidden></div>
     </main>
+    </div>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
-    <script src="app.js"></script>
     <script src="navigation.js"></script>
+    <script src="app.js"></script>
   </body>
 </html>
