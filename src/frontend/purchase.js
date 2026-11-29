@@ -392,14 +392,5 @@ $("apiUrl").addEventListener("change", () => {
 $("purchaseQuantity").addEventListener("input", updatePurchaseTotal);
 $("purchaseForm").addEventListener("submit", submitPurchase);
 $("loadMoreOrders").addEventListener("click", () => loadOrders(true));
-$("logoutButton").addEventListener("click", () => {
-  try {
-    sessionStorage.removeItem("marketplace_access_token");
-  } catch {
-    setCheckoutError("瀏覽器未允許清除登入憑證，無法登出。");
-    return;
-  }
-  location.replace("index.html");
-});
 
 initialize();

@@ -1,0 +1,155 @@
+/* ==========================================================================
+   NCU Marketplace — 全站主題設計變數 (Theme Tokens)
+   主色調：米白色系 (Warm Cream / Off-White)
+   輔色調：綠色系 (Botanical Sage & Forest Green)
+   字體：無襯線體（優先微軟正黑體 / 思源黑體 / 蘋方繁體）
+   ========================================================================== */
+
+:root {
+  /* --- 主色調：米白色系（背景與紙感階層） --- */
+  --color-cream-50: #fcfbf7;      /* 卡片與表單表面（溫潤象牙白） */
+  --color-cream-100: #f7f4ec;     /* 頁面主背景（經典米白色） */
+  --color-cream-200: #efe9dc;     /* 次要區塊、輸入框底色、佔位圖背景 */
+  --color-cream-300: #e5ddc9;     /* 細邊框與分隔線 */
+  --color-cream-400: #d5cbb4;     /* 強調邊框、預設按鈕外框 */
+
+  /* --- 輔色調：綠色系（自然植栽 / 抹茶鼠尾草 / 森林綠） --- */
+  --color-green-50: #eef5f0;      /* 極淺薄荷綠（分頁啟用底色、柔和提示） */
+  --color-green-100: #d8eadc;     /* 淺鼠尾草綠（焦點外暈、標籤底色） */
+  --color-green-200: #b2d4ba;     /* 柔綠邊框與裝飾 */
+  --color-green-300: #82b58f;     /* 中淺綠（次要圖示、進度條亮點） */
+  --color-green-400: #558f65;     /* 草葉綠（次要按鈕文字與懸停邊框） */
+  --color-green-500: #3c7a50;     /* 鮮明森綠（價格、強調元素、啟用指示線） */
+  --color-green-600: #2e6440;     /* 主要互動綠（主按鈕底色，符合 WCAG AA 高對比） */
+  --color-green-700: #224d31;     /* 深森綠（主按鈕懸停與按下狀態） */
+  --color-green-800: #183623;     /* 深苔綠（Toast 通知、深色徽章） */
+
+  /* --- 文字色階（暖調深墨綠灰，避免冰冷純黑） --- */
+  --color-text-primary: #222b24;
+  --color-text-secondary: #4a5a4e;
+  --color-text-muted: #6c7b70;
+  --color-text-placeholder: #909e93;
+  --color-text-on-accent: #fcfbf7;
+
+  /* --- 語意狀態色（與米白／綠色系調和） --- */
+  --color-success: #2f7d4e;
+  --color-success-bg: #e4f3e9;
+  --color-success-ring: rgba(47, 125, 78, 0.22);
+
+  --color-warning: #b37820;
+  --color-warning-bg: #faf1de;
+  --color-warning-ring: rgba(179, 120, 32, 0.22);
+
+  --color-danger: #b8423b;
+  --color-danger-hover: #9a332d;
+  --color-danger-bg: #fae8e6;
+  --color-danger-ring: rgba(184, 66, 59, 0.22);
+
+  /* --- 語意別名（供各元件與頁面統一引用） --- */
+  --bg-page: var(--color-cream-100);
+  --bg-surface: var(--color-cream-50);
+  --bg-surface-subtle: var(--color-cream-200);
+  --bg-accent-soft: var(--color-green-50);
+
+  --border-subtle: var(--color-cream-300);
+  --border-default: var(--color-cream-400);
+  --border-accent: var(--color-green-300);
+
+  --accent-primary: var(--color-green-600);
+  --accent-primary-hover: var(--color-green-700);
+  --accent-highlight: var(--color-green-500);
+  --focus-ring: 0 0 0 3.5px rgba(46, 100, 64, 0.18);
+
+  /* --- 字體系統（無襯線體：優先微軟正黑體與主流繁中無襯線字體） --- */
+  --font-sans:
+    "Microsoft JhengHei",
+    "微軟正黑體",
+    "PingFang TC",
+    "Noto Sans TC",
+    "Heiti TC",
+    "Segoe UI",
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    sans-serif;
+  --font-mono:
+    "JetBrains Mono",
+    "Cascadia Code",
+    "Consolas",
+    monospace;
+
+  /* 字級與行高 */
+  --text-xs: 0.78rem;    /* ~12.5px */
+  --text-sm: 0.875rem;   /* 14px */
+  --text-base: 0.95rem;  /* ~15.2px */
+  --text-lg: 1.125rem;   /* 18px */
+  --text-xl: 1.375rem;   /* 22px */
+  --text-2xl: 1.75rem;   /* 28px */
+
+  --leading-tight: 1.3;
+  --leading-normal: 1.6;
+
+  /* --- 間距與版面尺寸 --- */
+  --container-max: 1140px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* --- 圓角 --- */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-pill: 9999px;
+
+  /* --- 暖調陰影階層（帶有微暖褐綠基底，呈現紙張與層次感） --- */
+  --shadow-xs: 0 1px 2px rgba(34, 43, 36, 0.05);
+  --shadow-sm:
+    0 2px 8px rgba(34, 43, 36, 0.05),
+    0 1px 2px rgba(34, 43, 36, 0.04);
+  --shadow-md:
+    0 10px 28px rgba(34, 43, 36, 0.07),
+    0 2px 6px rgba(34, 43, 36, 0.04);
+  --shadow-lg:
+    0 18px 42px rgba(24, 54, 35, 0.12),
+    0 4px 12px rgba(34, 43, 36, 0.06);
+  --shadow-green-sm: 0 4px 14px rgba(46, 100, 64, 0.22);
+  --shadow-green-md: 0 8px 22px rgba(46, 100, 64, 0.28);
+
+  /* --- 動畫曲線與時長 --- */
+  --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-inout: cubic-bezier(0.4, 0, 0.2, 1);
+
+  --duration-fast: 140ms;
+  --duration-base: 240ms;
+  --duration-slow: 380ms;
+
+  /* --- 圖層順序 (Z-Index) --- */
+  --z-base: 1;
+  --z-sticky: 20;
+  --z-loading-bar: 40;
+  --z-modal: 60;
+  --z-toast: 80;
+}
+
+/* --- 既有頁面樣式使用的變數名稱，對應到新主題色 --- */
+:root {
+  --c-bg: var(--color-cream-100);
+  --c-surface: var(--color-cream-50);
+  --c-text: var(--color-text-primary);
+  --c-muted: var(--color-text-muted);
+  --c-line: var(--color-cream-300);
+  --c-primary: var(--color-green-600);
+  --c-primary-dark: var(--color-green-700);
+  --c-primary-soft: var(--color-green-50);
+  --c-accent: var(--color-warning);
+  --c-danger: var(--color-danger);
+  --radius: var(--radius-lg);
+  --shadow: var(--shadow-sm);
+  --font: var(--font-sans);
+}

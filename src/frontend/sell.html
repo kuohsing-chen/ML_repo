@@ -3,27 +3,18 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>刊登商品 · SmartDorm</title>
+    <title>刊登商品 · NCU Marketplace</title>
     <link rel="stylesheet" href="styles.css">
   </head>
   <body>
-    <header class="topbar">
-      <div class="wrap">
-        <strong class="brand">SmartDorm</strong>
-        <span class="topbar-title">賣家刊登</span>
-        <a class="topbar-action" href="seller.html">賣家中心</a>
-        <a class="topbar-action" href="index.html">回搜尋</a>
-      </div>
-    </header>
+    <div class="shell">
+    <header id="siteHeader" class="site-nav"></header>
 
     <main class="wrap register-main">
-      <details class="api-settings">
-        <summary>API 連線設定</summary>
-        <label for="apiUrl">FastAPI 服務網址</label>
-        <input id="apiUrl" type="url" autocomplete="url">
-        <p>與其他前端頁面共用此瀏覽器的 API 設定。</p>
-      </details>
-
+      <div class="subpage-bar">
+        <a class="back-home-btn" href="index.html">← 返回商品推薦</a>
+        <span class="subpage-title">刊登商品</span>
+      </div>
       <section class="registration-card" id="aiCard">
         <h2>📸 拍－說－上架</h2>
         <p class="registration-intro">拍一張照片、說一句話（例如「用了兩年的國際牌除濕機，500 元出售」），AI 會幫你填好下方的刊登表單，你確認後再送出。</p>
@@ -137,7 +128,16 @@
           <button id="updateImageButton" class="register-button" type="submit">更新商品圖片</button>
         </form>
       </section>
+
+      <details class="api-settings">
+        <summary>API 連線設定</summary>
+        <label for="apiUrl">FastAPI 服務網址</label>
+        <input id="apiUrl" type="url" autocomplete="url">
+        <p>與其他前端頁面共用此瀏覽器的 API 設定。</p>
+      </details>
     </main>
+    </div>
+    <script src="navigation.js"></script>
     <script src="sell.js"></script>
   </body>
 </html>

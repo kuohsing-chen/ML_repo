@@ -193,3 +193,17 @@ GET /goods?page=1&page_size=20&q=課本&min_price=10&max_price=500&location=中�
 後端預設允許 `http://localhost:5500` 和 `http://127.0.0.1:5500`。若日後把前端放到其他網域，需在 FastAPI Railway service 的 `FRONTEND_ORIGINS` 設定該前端的完整 origin（含 scheme、host、port）；多個 origin 用逗號分隔。CORS 是瀏覽器限制，不是 API 身分驗證。
 
 買家智慧搜尋頁只讀取商品，不會建立或修改資料。註冊、刊登與其他寫入 API 仍會更新其連接的資料庫；測試時不要輸入真實密碼或不必要的個人資料。
+
+## 版面與樣式結構
+
+介面設計來自 jason114ncu 的 `frontend UI re-design`（`89026a7`），移植到目前的多頁面前端。
+
+- `styles.css`：只負責依序 `@import`，各頁面仍然只引用這一個檔案。
+- `css/theme.css`：顏色、字型、圓角、陰影與動畫時長。要換色先改這裡。
+- `css/base.css`、`css/animations.css`：基礎排版與動畫。
+- `css/layout.css`：各頁面的版面結構。
+- `css/components.css`：頁首與頭像選單、返回列、按鈕、表單、通知。
+- `css/pages/`：首頁與商品卡片（`goods.css`）、其他子頁（`subpages.css`）。
+- `navigation.js`：全站共用頁首、登入狀態、更換頭像與登出。頁面需放 `<header id="siteHeader">`，並在自己的程式之前載入它。
+
+首頁一次向 `/search` 取最多 100 件商品，每次顯示 12 件，捲到底再顯示下一批。
