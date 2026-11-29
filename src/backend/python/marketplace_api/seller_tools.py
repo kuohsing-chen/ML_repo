@@ -6,14 +6,12 @@
 """
 
 import base64
-import json
 import logging
-import os
 import re
 from decimal import Decimal
 from unicodedata import normalize
-from urllib.request import Request, urlopen
 
+from .ai_client import ai_available, chat_json
 from .smart_search import CONDITION_RULES, SYNONYM_GROUPS, cn_to_number
 
 logger = logging.getLogger(__name__)
@@ -325,13 +323,7 @@ def _finish_draft(
     }
 
 
-def ai_available() -> bool:
-    return bool(os.getenv("OPENAI_API_KEY"))
-
-
 def _call_openai_vision(image: bytes | None, mime: str | None, text: str) -> dict[str, object]:
-    api_key = os.environ["OPENAI_API_KEY"]
-    base_url = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
     content: list[dict[str, object]] = [
         {"type": "text", "text": f"賣家描述：{text or '（沒有文字描述，請只依照片判斷）'}"}
     ]
@@ -340,28 +332,7 @@ def _call_openai_vision(image: bytes | None, mime: str | None, text: str) -> dic
         content.append(
             {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{encoded}"}}
         )
-    payload = {
-        "model": "gpt-4o-mini",
-        "temperature": 0.2,
-        "response_format": {"type": "json_object"},
-        "messages": [
-            {"role": "system", "content": _DRAFT_SYSTEM_PROMPT},
-            {"role": "user", "content": content},
-        ],
-    }
-    request = Request(
-        f"{base_url}/chat/completions",
-        data=json.dumps(payload).encode(),
-        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-        method="POST",
-    )
-    with urlopen(request, timeout=25) as response:
-        result = json.loads(response.read())
-    message = result["choices"][0]["message"]["content"]
-    parsed = json.loads(message)
-    if not isinstance(parsed, dict):
-        raise ValueError("Invalid AI response")
-    return parsed
+    return chat_json(_DRAFT_SYSTEM_PROMPT, content, timeout=45)
 
 
 def _clean_str(value: object, limit: int) -> str:
@@ -391,7 +362,7 @@ def draft_listing(
         ai = _call_openai_vision(image, mime, text)
     except Exception:  # 網路、逾時、格式錯誤都退回規則式，不讓賣家卡住
         logger.exception("AI listing draft failed; using rule-based draft")
-        return base
+        return {**base, "ai_failed": True}
 
     category = _clean_str(ai.get("category"), 30) or base["category"]
     category = detect_category(str(category)) or category or None

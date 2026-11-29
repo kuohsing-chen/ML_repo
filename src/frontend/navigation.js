@@ -158,6 +158,7 @@
     render(null);
     setOpen(false);
     if (message) notify(message);
+    document.dispatchEvent(new CustomEvent("session-ended"));
     return true;
   }
 

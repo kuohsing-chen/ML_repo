@@ -202,8 +202,7 @@ async function init() {
   $("location").replaceChildren(new Option("不指定", ""));
   state.aiEnabled = false;
   $("aiConsent").checked = false;
-  $("aiConsentRow").hidden = true;
-  $("camBtn").hidden = true;
+  syncAiControls();
   try {
     const response = await fetch(`${getApiUrl()}/search/config`);
     const config = await response.json();
@@ -212,7 +211,6 @@ async function init() {
     for (const dorm of config.dorms) {
       $("location").add(new Option(dorm, dorm));
     }
-    $("aiConsentRow").hidden = !state.aiEnabled;
     syncAiControls();
   } catch (error) {
     toast(`無法讀取搜尋設定：${error.message}`);
@@ -252,7 +250,7 @@ function params() {
   if ($("maxPrice").value !== "") {
     searchParams.set("max_price", $("maxPrice").value);
   }
-  if (state.aiEnabled && $("aiConsent").checked) {
+  if (state.aiEnabled && getAccessToken() && $("aiConsent").checked) {
     searchParams.set("use_ai", "true");
   }
   if (state.badges.size) {
@@ -281,6 +279,10 @@ async function search() {
   setLoading(true);
 
   try {
+    // AI 搜尋需要登入；一般搜尋不附帶登入憑證。
+    const headers = searchParams.has("use_ai")
+      ? { Authorization: `Bearer ${getAccessToken()}` }
+      : {};
     let response;
     if (state.image) {
       const formData = new FormData();
@@ -292,17 +294,24 @@ async function search() {
       formData.append("limit", String(SEARCH_LIMIT));
       response = await fetch(`${getApiUrl()}/search/image`, {
         method: "POST",
+        headers,
         body: formData,
       });
     } else {
       const query = new URLSearchParams(searchParams);
       query.set("limit", String(SEARCH_LIMIT));
-      response = await fetch(`${getApiUrl()}/search?${query}`);
+      response = await fetch(`${getApiUrl()}/search?${query}`, { headers });
     }
     const data = await response.json();
     if (sequence !== state.seq) return;
+    if (response.status === 401 && headers.Authorization) {
+      // 結束登入狀態會觸發 session-ended，改用一般搜尋重新查詢。
+      window.siteHeader?.endSession("登入狀態已失效，AI 搜尋已關閉。");
+      return;
+    }
     if (!response.ok) throw new Error(setApiError(data, response.status));
     render(data);
+    if (data.notice) toast(data.notice);
   } catch (error) {
     if (sequence !== state.seq) return;
     results.replaceChildren();
@@ -702,6 +711,14 @@ $("aiConsent").addEventListener("change", () => {
   search();
 });
 
+document.addEventListener("session-ended", () => {
+  const usedAI = $("aiConsent").checked;
+  $("aiConsent").checked = false;
+  syncAiControls();
+  clearImage(false);
+  if (usedAI) search();
+});
+
 $("camBtn").addEventListener("click", () => $("imgInput").click());
 $("imgInput").addEventListener("change", (event) => {
   const [file] = event.target.files;
@@ -753,7 +770,11 @@ if (SpeechRecognition) {
 }
 
 function syncAiControls() {
-  $("camBtn").hidden = !state.aiEnabled || !$("aiConsent").checked;
+  const signedIn = Boolean(getAccessToken());
+  $("aiConsentRow").hidden = !state.aiEnabled || !signedIn;
+  $("aiLoginHint").hidden = !state.aiEnabled || signedIn;
+  $("aiLoginLink").href = getLoginUrl();
+  $("camBtn").hidden = !state.aiEnabled || !signedIn || !$("aiConsent").checked;
 }
 
 buildSortMenu();

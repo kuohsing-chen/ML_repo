@@ -329,6 +329,20 @@ function setDraftMessage(text, kind) {
   node.hidden = false;
 }
 
+// AI 區選的照片自動帶到刊登表單，不用選兩次；賣家另外挑的刊登圖片不會被覆蓋。
+let carriedImage = null;
+
+function carryDraftImage() {
+  const target = form.elements.image;
+  const current = target.files[0];
+  if (current && current !== carriedImage) return;
+  const transfer = new DataTransfer();
+  const [file] = $("draftImage").files;
+  if (file) transfer.items.add(file);
+  target.files = transfer.files;
+  carriedImage = target.files[0] ?? null;
+}
+
 function fillIfEmpty(name, value) {
   const field = form.elements[name];
   if (!field || value === null || value === undefined || value === "") return;
@@ -356,7 +370,8 @@ function applyDraft(draft) {
   questions.replaceChildren();
   if (draft.follow_up_questions?.length) {
     const title = document.createElement("strong");
-    title.textContent = "AI 想再確認：";
+    title.textContent =
+      draft.source === "ai" ? "AI 想再確認：" : "建議補充：";
     const list = document.createElement("ul");
     for (const text of draft.follow_up_questions) {
       const item = document.createElement("li");
@@ -422,7 +437,7 @@ async function requestDraft() {
     const via = payload.source === "ai" ? "AI 已" : "已用規則式分析";
     setDraftMessage(
       `${via}把結果填入下方表單，請確認後再刊登。${payload.note ? " " + payload.note : ""}`,
-      "success",
+      payload.ai_failed ? "error" : "success",
     );
   } catch (error) {
     setDraftMessage(
@@ -484,6 +499,7 @@ if (SpeechRecognitionApi) {
 }
 
 buildTagPicker();
+$("draftImage").addEventListener("change", carryDraftImage);
 $("draftButton").addEventListener("click", requestDraft);
 loadSearchConfig();
 $("apiUrl").addEventListener("change", loadSearchConfig);

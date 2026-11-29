@@ -196,6 +196,17 @@ main.wrap {
   font-size: 13px;
 }
 
+.ai-login-hint {
+  margin: 12px 0 0;
+  color: var(--c-muted);
+  font-size: 13px;
+}
+
+.ai-login-hint a {
+  color: var(--c-primary);
+  font-weight: 700;
+}
+
 .ai-consent input {
   flex: none;
   width: 18px;

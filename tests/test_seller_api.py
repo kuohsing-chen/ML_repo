@@ -62,6 +62,59 @@ class SellerApiTests(unittest.TestCase):
             )
         self.assertEqual(response.status_code, 400)
 
+    def test_draft_over_limit_blocks_ai_but_not_rules(self) -> None:
+        with (
+            patch.dict(
+                os.environ,
+                {"AUTH_TOKEN_SECRET": SECRET, "OPENAI_API_KEY": "test-key"},
+            ),
+            patch.object(main, "_query_database", return_value=[{"id": 7}]),
+            patch.object(main.ai_limit, "acquire", return_value=30) as acquire,
+            patch.object(main.seller_tools, "_call_openai_vision") as call,
+        ):
+            limited = self.client.post(
+                "/seller/draft",
+                headers=self.auth(),
+                data={"text": "檯燈 100元", "use_ai": "true"},
+            )
+            rules = self.client.post(
+                "/seller/draft",
+                headers=self.auth(),
+                data={"text": "檯燈 100元", "use_ai": "false"},
+            )
+
+        self.assertEqual(limited.status_code, 429)
+        self.assertEqual(rules.status_code, 200)
+        acquire.assert_called_once_with(7)
+        call.assert_not_called()
+
+    def test_draft_reports_ai_failure(self) -> None:
+        env = {"AUTH_TOKEN_SECRET": SECRET, "OPENAI_API_KEY": "test-key"}
+        with (
+            patch.dict(os.environ, env),
+            patch.object(main, "_query_database", return_value=[{"id": 7}]),
+            patch.object(
+                main.seller_tools, "_call_openai_vision", side_effect=OSError("down")
+            ),
+        ):
+            with_text = self.client.post(
+                "/seller/draft",
+                headers=self.auth(),
+                data={"text": "檯燈 100元", "use_ai": "true"},
+                files={"image": ("a.png", b"x", "image/png")},
+            )
+            photo_only = self.client.post(
+                "/seller/draft",
+                headers=self.auth(),
+                data={"use_ai": "true"},
+                files={"image": ("a.png", b"x", "image/png")},
+            )
+        self.assertEqual(with_text.status_code, 200)
+        self.assertTrue(with_text.json()["ai_failed"])
+        self.assertEqual(with_text.json()["source"], "rules")
+        self.assertIn("照片沒有被辨識", with_text.json()["note"])
+        self.assertEqual(photo_only.status_code, 502)
+
     def test_create_good_passes_cleaned_tags(self) -> None:
         with (
             patch.dict(os.environ, {"AUTH_TOKEN_SECRET": SECRET}),
