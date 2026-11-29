@@ -1,7 +1,10 @@
 node_modules/
 .env
+.env.local
 .DS_Store
 npm-debug.log*
+__pycache__/
+*.py[cod]
 
 # 使用者上傳的圖片不進版控（保留資料夾本身）
 uploads/*
