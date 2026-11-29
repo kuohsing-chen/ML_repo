@@ -212,6 +212,26 @@ def _call_openai(content: object) -> dict[str, object]:
     return chat_json(_AI_SYSTEM_PROMPT, content, timeout=20)
 
 
+# AI 有時把補充或替代說法寫進同一個詞，例如「旋轉拖把 (清潔用具)」「手辦/模型」，
+# 整串比對會找不到商品。
+_QUALIFIER_PATTERN = re.compile(r"[（(【\[][^（）()【】\[\]]*[）)】\]]")
+_ALTERNATIVE_PATTERN = re.compile(r"[/／、]")
+
+
+def _clean_phrases(values: list[str]) -> list[str]:
+    """拿掉括號補充、拆開斜線分隔的說法，並移除重複。"""
+    result: list[str] = []
+    for value in values:
+        # 整個詞都在括號裡時，保留括號內的文字。
+        text = _QUALIFIER_PATTERN.sub(" ", value).strip() or value.strip("（）()【】[] ")
+        parts = [part.strip() for part in _ALTERNATIVE_PATTERN.split(text)]
+        if len(parts) > 1:
+            # 拆出來的單一字太容易誤配，捨棄。
+            parts = [part for part in parts if len(part) >= 2] or [text]
+        result.extend(part for part in parts if part)
+    return list(dict.fromkeys(result))
+
+
 def _merge_ai(base: dict[str, object], ai: dict[str, object], source: str) -> dict[str, object]:
     def string_list(value: object, limit: int) -> list[str]:
         if not isinstance(value, list):
@@ -231,8 +251,8 @@ def _merge_ai(base: dict[str, object], ai: dict[str, object], source: str) -> di
             return None
         return number if isfinite(number) else None
 
-    terms = string_list(ai.get("terms"), 6)
-    synonyms = string_list(ai.get("synonyms"), 8)
+    terms = _clean_phrases(string_list(ai.get("terms"), 6))
+    synonyms = _clean_phrases(string_list(ai.get("synonyms"), 8))
     base_prefer = base["prefer"]
     ai_prefer = ai.get("prefer") if isinstance(ai.get("prefer"), dict) else {}
     return {

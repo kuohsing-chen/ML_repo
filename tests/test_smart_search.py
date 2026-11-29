@@ -103,6 +103,25 @@ class SmartSearchUnitTests(unittest.TestCase):
         self.assertEqual([good["price"] for good in cheapest], [Decimal(200), Decimal(300)])
 
 
+class AiPhraseTests(unittest.TestCase):
+    def test_bracketed_qualifier_still_finds_the_item(self) -> None:
+        # 實測時 AI 回傳過這種寫法，整串比對會得到 0 筆。
+        reply = {"terms": ["旋轉拖把 (清潔用具)"], "synonyms": ["拖把桶"]}
+        intent = smart_search._merge_ai(rule_intent(""), reply, "ai-image")
+
+        self.assertEqual(intent["terms"], ["旋轉拖把"])
+        total, _ = rank_goods([make_good(1, "旋轉拖把附脫水桶", 200, "男一舍")], intent)
+        self.assertEqual(total, 1)
+
+    def test_cleans_alternatives_and_duplicates(self) -> None:
+        self.assertEqual(
+            smart_search._clean_phrases(
+                ["單速公路車 / 自行車", "固定齒輪車（fixie）", "自行車", "（公仔）", "鍋"]
+            ),
+            ["單速公路車", "自行車", "固定齒輪車", "公仔", "鍋"],
+        )
+
+
 class SmartSearchApiTests(unittest.TestCase):
     def setUp(self) -> None:
         self.client = TestClient(main.app)
