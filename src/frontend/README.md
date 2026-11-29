@@ -142,7 +142,7 @@ GET /goods?page=1&page_size=20&q=課本&min_price=10&max_price=500&location=中�
 
 ### 買家智慧搜尋頁
 
-`index.html` 呼叫 `GET /search`，支援自然語言商品與價格解析、同義詞、宿舍距離排序、價格排序及急售標籤篩選。頁面也提供瀏覽器語音輸入；`POST /search/image` 圖片搜尋則需要在 FastAPI Railway service 設定 `OPENAI_API_KEY`。使用者必須勾選 AI 同意選項，文字或圖片才會傳送到所設定的 AI 服務；不勾選時仍可使用規則式搜尋。
+`index.html` 呼叫 `GET /search`，支援自然語言商品與價格解析、同義詞、宿舍距離排序、價格排序及急售標籤篩選。頁面也提供瀏覽器語音輸入；`POST /search/image` 圖片搜尋則需要在 FastAPI Railway service 設定 `OPENAI_API_KEY`。使用者必須登入並勾選 AI 同意選項，文字或圖片才會傳送到所設定的 AI 服務；訪客或不勾選時仍可使用規則式搜尋。
 
 ### 收藏
 

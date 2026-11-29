@@ -4,6 +4,7 @@ import os
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from enum import Enum, IntEnum
+from typing import Literal
 from uuid import uuid4
 
 import boto3
@@ -18,10 +19,11 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, HttpUrl, field_validator
 from pwdlib import PasswordHash, exceptions
 
-from . import seller_tools
+from . import ai_limit, seller_tools
 from .smart_search import (
     DORM_LIST,
     ai_available,
+    needs_ai_call,
     parse_image_intent,
     parse_intent,
     rank_goods,
@@ -120,6 +122,36 @@ class SellerGood(Good):
     tags: list[str] = Field(default_factory=list)
     days_listed: int = 0
     markdown_suggestion: dict[str, object] | None = None
+
+
+class PriceEstimate(BaseModel):
+    low: int
+    high: int
+    middle: int
+    reference_new_price: int
+    assumed_age_years: float
+    is_estimate: bool
+    known_category: bool
+
+
+# POST /seller/draft 的回傳格式。前端用它預填刊登表單，使用者確認後才呼叫 POST /goods。
+class ListingDraft(BaseModel):
+    name: str
+    category: str | None
+    brand: str
+    age_years: float | None
+    condition_note: str
+    description: str
+    asking_price: int | None
+    # 價目表沒有該類別時，price_estimate 為 null；賣家也沒開價時 suggested_price 為 null。
+    suggested_price: int | None
+    price_estimate: PriceEstimate | None
+    tags: list[str]
+    follow_up_questions: list[str]
+    source: Literal["ai", "rules"]
+    ai_enabled: bool
+    ai_failed: bool = False
+    note: str | None = None
 
 
 class SellerGoodUpdate(BaseModel):
@@ -689,6 +721,17 @@ def get_current_user_id(
     return _get_user_id_from_token(credentials.credentials)
 
 
+# 超過每人每分鐘的 AI 呼叫上限時回傳 429。
+def _require_ai_quota(user_id: int) -> None:
+    wait_seconds = ai_limit.acquire(user_id)
+    if wait_seconds:
+        raise HTTPException(
+            status_code=429,
+            detail=f"AI 使用太頻繁，請 {wait_seconds} 秒後再試。",
+            headers={"Retry-After": str(wait_seconds)},
+        )
+
+
 # 批次查詢一頁商品的圖片，避免每個商品各自建立一次資料庫查詢。
 def _attach_image_urls(goods: list[dict[str, object]]) -> list[Good]:
     items = [Good.model_validate(good) for good in goods]
@@ -891,7 +934,14 @@ def smart_search(
     min_price: Decimal | None = Query(default=None, ge=0),
     max_price: Decimal | None = Query(default=None, ge=0),
     limit: int = Query(default=60, ge=1, le=100),
+    user_id: int | None = Depends(get_optional_user_id),
 ) -> dict[str, object]:
+    if use_ai and user_id is None:
+        raise HTTPException(
+            status_code=401,
+            detail="登入後才能使用 AI 搜尋。",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     if min_price is not None and max_price is not None and min_price > max_price:
         raise HTTPException(
             status_code=422,
@@ -901,8 +951,10 @@ def smart_search(
     badge_options = {"sweet", "urgent", "immediate"}
     selected_sort = sort if sort in sort_options else "smart"
     selected_badges = [value for value in badge.split(",") if value in badge_options]
-    return _search_response(
-        parse_intent(q, use_ai=use_ai),
+    # 文字搜尋超過上限時不擋搜尋，改用規則式並告知使用者。
+    over_limit = bool(use_ai and needs_ai_call(q) and ai_limit.acquire(user_id))
+    response = _search_response(
+        parse_intent(q, use_ai=use_ai and not over_limit),
         location=location,
         sort=selected_sort,
         badges=selected_badges,
@@ -910,6 +962,9 @@ def smart_search(
         max_price=max_price,
         limit=limit,
     )
+    if over_limit:
+        response["notice"] = "AI 使用太頻繁，本次改用一般搜尋，請稍後再試。"
+    return response
 
 
 @app.get("/search/config")
@@ -928,6 +983,7 @@ def smart_image_search(
     min_price: Decimal | None = Form(default=None, ge=0),
     max_price: Decimal | None = Form(default=None, ge=0),
     limit: int = Form(default=60, ge=1, le=100),
+    user_id: int = Depends(get_current_user_id),
 ) -> dict[str, object]:
     if image.content_type not in {"image/jpeg", "image/png", "image/webp", "image/gif"}:
         raise HTTPException(
@@ -951,6 +1007,7 @@ def smart_image_search(
             status_code=422,
             detail="min_price cannot be greater than max_price.",
         )
+    _require_ai_quota(user_id)
     try:
         intent = parse_image_intent(image.file.read(), image.content_type, text)
     except (OSError, ValueError, KeyError) as error:
@@ -1221,7 +1278,7 @@ def replace_good_image(
 IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 
 
-@app.post("/seller/draft")
+@app.post("/seller/draft", response_model=ListingDraft)
 def seller_draft(
     text: str = Form(default="", max_length=500),
     use_ai: bool = Form(default=False),
@@ -1241,6 +1298,8 @@ def seller_draft(
             raise HTTPException(status_code=413, detail="圖片太大（上限 8MB）。")
         mime = image.content_type
     wants_ai = use_ai and seller_tools.ai_available()
+    if wants_ai and (image_bytes or text.strip()):
+        _require_ai_quota(seller_id)
     draft = seller_tools.draft_listing(
         text=text,
         image=image_bytes if wants_ai else None,
@@ -1248,7 +1307,16 @@ def seller_draft(
         use_ai=wants_ai,
     )
     draft["ai_enabled"] = seller_tools.ai_available()
-    if use_ai and not wants_ai:
+    if draft.get("ai_failed"):
+        if not text.strip():
+            raise HTTPException(
+                status_code=502,
+                detail="AI 辨識暫時失敗，請補上文字描述或稍後再試。",
+            )
+        draft["note"] = "AI 辨識失敗，以下是依文字產生的規則式草稿" + (
+            "，照片沒有被辨識。" if image_bytes else "。"
+        )
+    elif use_ai and not wants_ai:
         draft["note"] = "伺服器尚未設定 OPENAI_API_KEY，已改用規則式草稿。"
     elif image_bytes and not use_ai:
         draft["note"] = "未勾選 AI 同意，照片沒有送出辨識；僅依文字產生草稿。"

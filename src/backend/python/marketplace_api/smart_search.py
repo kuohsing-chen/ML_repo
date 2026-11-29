@@ -1,7 +1,5 @@
 import base64
-import json
 import logging
-import os
 import re
 import threading
 from collections import OrderedDict
@@ -10,7 +8,8 @@ from decimal import Decimal
 from math import isfinite
 from unicodedata import normalize
 from urllib.error import URLError
-from urllib.request import Request, urlopen
+
+from .ai_client import ai_available, chat_json
 
 logger = logging.getLogger(__name__)
 
@@ -210,35 +209,27 @@ def rule_intent(query: str) -> dict[str, object]:
 
 
 def _call_openai(content: object) -> dict[str, object]:
-    api_key = os.environ["OPENAI_API_KEY"]
-    base_url = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
-    payload = {
-        "model": "gpt-4o-mini",
-        "temperature": 0,
-        "response_format": {"type": "json_object"},
-        "messages": [
-            {"role": "system", "content": _AI_SYSTEM_PROMPT},
-            {"role": "user", "content": content},
-        ],
-    }
-    request = Request(
-        f"{base_url}/chat/completions",
-        data=json.dumps(payload).encode(),
-        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-        method="POST",
-    )
-    with urlopen(request, timeout=9) as response:
-        result = json.loads(response.read())
-    choices = result.get("choices") if isinstance(result, dict) else None
-    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
-        raise ValueError("Invalid AI response")
-    message = choices[0].get("message")
-    if not isinstance(message, dict) or not isinstance(message.get("content"), str):
-        raise ValueError("Invalid AI response")
-    intent = json.loads(message["content"])
-    if not isinstance(intent, dict):
-        raise ValueError("Invalid AI response")
-    return intent
+    return chat_json(_AI_SYSTEM_PROMPT, content, timeout=20)
+
+
+# AI 有時把補充或替代說法寫進同一個詞，例如「旋轉拖把 (清潔用具)」「手辦/模型」，
+# 整串比對會找不到商品。
+_QUALIFIER_PATTERN = re.compile(r"[（(【\[][^（）()【】\[\]]*[）)】\]]")
+_ALTERNATIVE_PATTERN = re.compile(r"[/／、]")
+
+
+def _clean_phrases(values: list[str]) -> list[str]:
+    """拿掉括號補充、拆開斜線分隔的說法，並移除重複。"""
+    result: list[str] = []
+    for value in values:
+        # 整個詞都在括號裡時，保留括號內的文字。
+        text = _QUALIFIER_PATTERN.sub(" ", value).strip() or value.strip("（）()【】[] ")
+        parts = [part.strip() for part in _ALTERNATIVE_PATTERN.split(text)]
+        if len(parts) > 1:
+            # 拆出來的單一字太容易誤配，捨棄。
+            parts = [part for part in parts if len(part) >= 2] or [text]
+        result.extend(part for part in parts if part)
+    return list(dict.fromkeys(result))
 
 
 def _merge_ai(base: dict[str, object], ai: dict[str, object], source: str) -> dict[str, object]:
@@ -260,8 +251,8 @@ def _merge_ai(base: dict[str, object], ai: dict[str, object], source: str) -> di
             return None
         return number if isfinite(number) else None
 
-    terms = string_list(ai.get("terms"), 6)
-    synonyms = string_list(ai.get("synonyms"), 8)
+    terms = _clean_phrases(string_list(ai.get("terms"), 6))
+    synonyms = _clean_phrases(string_list(ai.get("synonyms"), 8))
     base_prefer = base["prefer"]
     ai_prefer = ai.get("prefer") if isinstance(ai.get("prefer"), dict) else {}
     return {
@@ -277,10 +268,6 @@ def _merge_ai(base: dict[str, object], ai: dict[str, object], source: str) -> di
         "summary": str(ai["summary"])[:80] if isinstance(ai.get("summary"), str) else None,
         "source": source,
     }
-
-
-def ai_available() -> bool:
-    return bool(os.getenv("OPENAI_API_KEY"))
 
 
 def parse_intent(query: str, *, use_ai: bool = False) -> dict[str, object]:
@@ -304,6 +291,15 @@ def parse_intent(query: str, *, use_ai: bool = False) -> dict[str, object]:
         if len(_AI_CACHE) > _AI_CACHE_MAX:
             _AI_CACHE.popitem(last=False)
     return intent
+
+
+def needs_ai_call(query: str) -> bool:
+    """這次搜尋是否真的會呼叫 AI；空白字串與快取命中不會。"""
+    raw = str(rule_intent(query)["raw"])
+    if not raw or not ai_available():
+        return False
+    with _AI_CACHE_LOCK:
+        return raw not in _AI_CACHE
 
 
 def parse_image_intent(image: bytes, mime: str, hint: str = "") -> dict[str, object]:

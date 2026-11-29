@@ -103,9 +103,61 @@ class SmartSearchUnitTests(unittest.TestCase):
         self.assertEqual([good["price"] for good in cheapest], [Decimal(200), Decimal(300)])
 
 
+class AiPhraseTests(unittest.TestCase):
+    def test_bracketed_qualifier_still_finds_the_item(self) -> None:
+        # 實測時 AI 回傳過這種寫法，整串比對會得到 0 筆。
+        reply = {"terms": ["旋轉拖把 (清潔用具)"], "synonyms": ["拖把桶"]}
+        intent = smart_search._merge_ai(rule_intent(""), reply, "ai-image")
+
+        self.assertEqual(intent["terms"], ["旋轉拖把"])
+        total, _ = rank_goods([make_good(1, "旋轉拖把附脫水桶", 200, "男一舍")], intent)
+        self.assertEqual(total, 1)
+
+    def test_cleans_alternatives_and_duplicates(self) -> None:
+        self.assertEqual(
+            smart_search._clean_phrases(
+                ["單速公路車 / 自行車", "固定齒輪車（fixie）", "自行車", "（公仔）", "鍋"]
+            ),
+            ["單速公路車", "自行車", "固定齒輪車", "公仔", "鍋"],
+        )
+
+
 class SmartSearchApiTests(unittest.TestCase):
     def setUp(self) -> None:
         self.client = TestClient(main.app)
+
+    def sign_in(self) -> None:
+        main.app.dependency_overrides[main.get_current_user_id] = lambda: 7
+        self.addCleanup(main.app.dependency_overrides.clear)
+
+    def test_ai_search_requires_login(self) -> None:
+        with (
+            patch.object(main, "parse_intent") as parse,
+            patch.object(main, "parse_image_intent") as parse_image,
+        ):
+            text = self.client.get("/search?q=除濕機&use_ai=true")
+            image = self.client.post(
+                "/search/image",
+                data={"use_ai": "true"},
+                files={"image": ("item.png", b"image", "image/png")},
+            )
+
+        self.assertEqual(text.status_code, 401)
+        self.assertEqual(image.status_code, 401)
+        parse.assert_not_called()
+        parse_image.assert_not_called()
+
+    def test_signed_in_user_can_use_ai_search(self) -> None:
+        main.app.dependency_overrides[main.get_optional_user_id] = lambda: 7
+        self.addCleanup(main.app.dependency_overrides.clear)
+        with (
+            patch.object(main, "parse_intent", return_value=rule_intent("除濕機")) as parse,
+            patch.object(main, "_query_database", return_value=[]),
+        ):
+            response = self.client.get("/search?q=除濕機&use_ai=true")
+
+        self.assertEqual(response.status_code, 200)
+        parse.assert_called_once_with("除濕機", use_ai=True)
 
     def test_search_endpoint_returns_ranked_tagged_results(self) -> None:
         good = make_good(1, "除濕機", 250, "男一舍", ["急售"])
@@ -135,7 +187,49 @@ class SmartSearchApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 422)
         query.assert_not_called()
 
+    def test_text_search_over_limit_falls_back_to_rules(self) -> None:
+        main.app.dependency_overrides[main.get_optional_user_id] = lambda: 7
+        self.addCleanup(main.app.dependency_overrides.clear)
+        with (
+            patch.object(main, "needs_ai_call", return_value=True),
+            patch.object(main.ai_limit, "acquire", return_value=12),
+            patch.object(main, "parse_intent", return_value=rule_intent("除濕機")) as parse,
+            patch.object(main, "_query_database", return_value=[]),
+        ):
+            response = self.client.get("/search?q=除濕機&use_ai=true")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("改用一般搜尋", response.json()["notice"])
+        parse.assert_called_once_with("除濕機", use_ai=False)
+
+    def test_cached_or_empty_query_does_not_need_ai_call(self) -> None:
+        smart_search._AI_CACHE.clear()
+        self.addCleanup(smart_search._AI_CACHE.clear)
+        with patch.dict("os.environ", {"OPENAI_API_KEY": "test-key"}):
+            self.assertFalse(smart_search.needs_ai_call("   "))
+            self.assertTrue(smart_search.needs_ai_call("除濕機"))
+            smart_search._AI_CACHE[rule_intent("除濕機")["raw"]] = rule_intent("除濕機")
+            self.assertFalse(smart_search.needs_ai_call("除濕機"))
+
+    def test_image_search_over_limit_returns_429_without_calling_ai(self) -> None:
+        self.sign_in()
+        with (
+            patch.dict("os.environ", {"OPENAI_API_KEY": "test-key"}),
+            patch.object(main.ai_limit, "acquire", return_value=12),
+            patch.object(main, "parse_image_intent") as parse,
+        ):
+            response = self.client.post(
+                "/search/image",
+                data={"use_ai": "true"},
+                files={"image": ("item.png", b"image", "image/png")},
+            )
+
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.headers["retry-after"], "12")
+        parse.assert_not_called()
+
     def test_image_search_requires_ai_key(self) -> None:
+        self.sign_in()
         with patch.dict("os.environ", {}, clear=True):
             response = self.client.post(
                 "/search/image",
@@ -145,6 +239,7 @@ class SmartSearchApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 501)
 
     def test_image_search_requires_explicit_ai_consent(self) -> None:
+        self.sign_in()
         with patch.dict("os.environ", {"OPENAI_API_KEY": "test-key"}):
             response = self.client.post(
                 "/search/image",

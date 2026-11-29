@@ -74,7 +74,7 @@ Authorization: Bearer <access_token>
 GET /search?q=快考試了，有沒有300元以下的除濕機&location=男一舍&sort=smart
 ```
 
-沒有 AI 設定時，規則式中文搜尋與排序仍可使用。若在 FastAPI 的 Railway service 設定 `OPENAI_API_KEY`，搜尋頁會提供明確的 AI 同意選項；只有使用者勾選並送出後，`/search?use_ai=true` 才會呼叫 OpenAI 做語意理解，`/search/image` 也要求 multipart 欄位 `use_ai=true` 才會辨識圖片。`OPENAI_BASE_URL` 可選擇設定相容 API 的 base URL。圖片限 JPG、PNG、WebP、GIF，且不超過 8 MB。
+沒有 AI 設定時，規則式中文搜尋與排序仍可使用。`use_ai=true` 的文字搜尋與 `/search/image` 需要登入（`Authorization: Bearer <token>`），未登入回傳 401；一般搜尋不需登入。若在 FastAPI 的 Railway service 設定 `OPENAI_API_KEY`，搜尋頁會提供明確的 AI 同意選項；只有使用者勾選並送出後，`/search?use_ai=true` 才會呼叫 OpenAI 做語意理解，`/search/image` 也要求 multipart 欄位 `use_ai=true` 才會辨識圖片。`OPENAI_BASE_URL` 可選擇設定相容 API 的 base URL，`OPENAI_MODEL` 指定模型。圖片限 JPG、PNG、WebP、GIF，且不超過 8 MB。
 
 ## 本機啟動
 
@@ -88,7 +88,9 @@ cp .env.example .env.local
 
 必填變數：`MYSQLHOST`、`MYSQLPORT`、`MYSQLUSER`、`MYSQLPASSWORD`、`MYSQLDATABASE` 和至少 32 個字元的隨機 `AUTH_TOKEN_SECRET`。`.env.local` 不可提交到 Git；正式密鑰不要放在前端。
 
-`OPENAI_API_KEY` 和 `OPENAI_BASE_URL` 為選用設定；若啟用 AI，請將金鑰存放在 Railway service variables 或本機 `.env.local`，不要提交金鑰。
+`OPENAI_API_KEY`、`OPENAI_BASE_URL`、`OPENAI_MODEL`、`OPENAI_REASONING_EFFORT` 為選用設定；若啟用 AI，請將金鑰存放在 Railway service variables 或本機 `.env.local`，不要提交金鑰。
+
+使用 Azure OpenAI（Microsoft Foundry）時：`OPENAI_BASE_URL` 填 `https://<資源名稱>.openai.azure.com/openai/v1`，`OPENAI_MODEL` 填部署名稱（需支援圖片輸入），程式呼叫層在 `ai_client.py`。每位使用者每分鐘最多呼叫 AI 10 次（可用 `AI_RATE_LIMIT_PER_MINUTE` 調整；計數在單一程序記憶體中，重新部署會歸零）。超過時 `/seller/draft` 與 `/search/image` 回傳 429，文字搜尋改用規則式並在回應附上 `notice`；快取過的相同搜尋文字不計次。建議售價由 `seller_tools.py` 的價目表估算（不是 AI 估價）；價目表沒有該類別時 `price_estimate` 為 null，賣家未開價則 `suggested_price` 也是 null。AI 呼叫失敗時 `/seller/draft` 會回傳規則式草稿並標記 `ai_failed`；只有照片、沒有文字時回傳 502。
 
 ### 團隊成員的資料庫設定
 

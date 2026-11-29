@@ -8,6 +8,7 @@ from marketplace_api.smart_search import rank_goods, rule_intent
 from marketplace_api.seller_tools import (
     draft_listing,
     estimate_price,
+    rule_draft,
     impact_summary,
     normalize_tags,
     parse_age_years,
@@ -95,6 +96,19 @@ class PriceAndTagTests(unittest.TestCase):
         self.assertGreater(new["middle"], old["middle"])
         self.assertLessEqual(old["low"], old["high"])
         self.assertGreaterEqual(old["low"], 10)
+
+    def test_unknown_category_leaves_price_to_the_seller(self) -> None:
+        draft = rule_draft("貓耳公仔一個")
+
+        self.assertIsNone(draft["suggested_price"])
+        self.assertIsNone(draft["price_estimate"])
+
+    def test_unknown_category_keeps_asking_price_without_sweet_tag(self) -> None:
+        draft = rule_draft("貓耳公仔 50元")
+
+        self.assertEqual(draft["suggested_price"], 50)
+        self.assertIsNone(draft["price_estimate"])
+        self.assertNotIn(seller_tools.TAG_SWEET, draft["tags"])
 
     def test_unknown_category_still_returns_estimate(self) -> None:
         estimate = estimate_price(None, None)
