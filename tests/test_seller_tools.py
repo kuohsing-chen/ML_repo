@@ -114,6 +114,19 @@ class PriceAndTagTests(unittest.TestCase):
         again = suggest_markdown(price=500, days_listed=4, tags=["急售"])
         self.assertFalse(again["enable_urgent"])
 
+    def test_markdown_waits_again_after_price_change(self) -> None:
+        self.assertIsNone(
+            suggest_markdown(
+                price=399, days_listed=7, tags=[], days_since_price_change=0
+            )
+        )
+        suggestion = suggest_markdown(
+            price=399, days_listed=10, tags=[], days_since_price_change=3
+        )
+        self.assertEqual(suggestion["suggested_price"], 349)
+        self.assertEqual(suggestion["days_listed"], 10)
+        self.assertIn("上次調價後 3 天", suggestion["message"])
+
     def test_markdown_never_increases_price(self) -> None:
         for price in (1, 2, 8, 10, 11, 35, 999):
             suggestion = suggest_markdown(price=price, days_listed=10, tags=[])

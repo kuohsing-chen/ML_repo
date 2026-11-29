@@ -429,16 +429,21 @@ def suggest_markdown(
     tags: list[str],
     category: str | None = None,
     threshold_days: int = 3,
+    days_since_price_change: float | None = None,
 ) -> dict[str, object] | None:
     """上架超過門檻天數仍未售出時，提出降價與急售建議；否則回傳 None。
 
-    依天數階梯降價（每多 3 天再降一次，最多 3 階），價格取整到結尾 9。
+    調過價的商品改從上次調價起算，避免套用建議後立刻又建議再降。
+    降價幅度依起算天數分級（每滿 3 天加 10%，最多 30%），價格取整到結尾 9。
     不承諾「成交機率提升 X%」——沒有真實資料可以佐證。
     """
     current = Decimal(str(price))
-    if current <= 0 or days_listed < threshold_days:
+    waiting_days = (
+        days_listed if days_since_price_change is None else days_since_price_change
+    )
+    if current <= 0 or waiting_days < threshold_days:
         return None
-    steps = min(3, int(days_listed // threshold_days))
+    steps = min(3, int(waiting_days // threshold_days))
     ratio = Decimal("1") - Decimal("0.1") * steps
     discounted = int(current * ratio)
     target = discounted // 10 * 10 - 1  # 取結尾 9 的價格，且不高於折後價
@@ -447,13 +452,18 @@ def suggest_markdown(
     if target >= current:
         return None  # 價格已低到無法再降
     already_urgent = TAG_URGENT in tags
+    waited = (
+        f"已上架 {int(days_listed)} 天尚未售出"
+        if days_since_price_change is None
+        else f"上次調價後 {int(waiting_days)} 天仍未售出"
+    )
     return {
         "suggested_price": target,
         "current_price": float(current),
         "days_listed": int(days_listed),
         "enable_urgent": not already_urgent,
         "message": (
-            f"已上架 {int(days_listed)} 天尚未售出，建議降價至 NT${target}"
+            f"{waited}，建議降價至 NT${target}"
             + ("，並切換為「急售」模式增加曝光。" if not already_urgent else "。")
         ),
     }

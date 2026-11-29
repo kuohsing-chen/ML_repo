@@ -1284,7 +1284,8 @@ def get_seller_goods(
         """
         SELECT id, name, seller_id, description, price, quantity, location,
                status, created_at,
-               TIMESTAMPDIFF(HOUR, created_at, NOW()) AS hours_listed
+               TIMESTAMPDIFF(HOUR, created_at, NOW()) AS hours_listed,
+               TIMESTAMPDIFF(HOUR, price_updated_at, NOW()) AS hours_since_price_change
         FROM goods
         WHERE seller_id = %s
         ORDER BY id DESC
@@ -1293,6 +1294,11 @@ def get_seller_goods(
         (seller_id,),
     )
     hours = {int(row["id"]): int(row["hours_listed"] or 0) for row in rows}
+    days_since_price_change = {
+        int(row["id"]): row["hours_since_price_change"] / 24
+        for row in rows
+        if row["hours_since_price_change"] is not None
+    }
     goods = _attach_image_urls(rows)
     tags_by_id = _tags_for_goods([good.id for good in goods])
     result = []
@@ -1305,6 +1311,7 @@ def get_seller_goods(
                 price=good.price,
                 days_listed=hours[good.id] / 24,
                 tags=item.tags,
+                days_since_price_change=days_since_price_change.get(good.id),
             )
         result.append(item)
     return result
@@ -1319,7 +1326,7 @@ def _update_seller_good(
         connection = mysql.connector.connect(**_database_config())
         cursor = connection.cursor(dictionary=True)
         cursor.execute(
-            "SELECT seller_id, status FROM goods WHERE id = %s FOR UPDATE",
+            "SELECT seller_id, status, price FROM goods WHERE id = %s FOR UPDATE",
             (good_id,),
         )
         good = cursor.fetchone()
@@ -1347,6 +1354,8 @@ def _update_seller_good(
         if update.price is not None:
             assignments.append("price = %s")
             params.append(update.price)
+            if update.price != good["price"]:
+                assignments.append("price_updated_at = NOW()")
         if update.status is not None:
             assignments.append("status = %s")
             params.append(update.status)

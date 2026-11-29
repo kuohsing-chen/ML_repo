@@ -104,6 +104,7 @@ cp .env.example .env.local
 mysql -h "$MYSQLHOST" -P "$MYSQLPORT" -u "$MYSQLUSER" -p "$MYSQLDATABASE" < Migration/00_init.sql
 mysql -h "$MYSQLHOST" -P "$MYSQLPORT" -u "$MYSQLUSER" -p "$MYSQLDATABASE" < Migration/02_transaction_quantity.sql
 mysql -h "$MYSQLHOST" -P "$MYSQLPORT" -u "$MYSQLUSER" -p "$MYSQLDATABASE" < Migration/03_user_avatar.sql
+mysql -h "$MYSQLHOST" -P "$MYSQLPORT" -u "$MYSQLUSER" -p "$MYSQLDATABASE" < Migration/05_price_updated_at.sql
 ```
 
 `00_init.sql` 會建立並使用名為 `marketplace` 的資料庫，因此部署環境的 `MYSQLDATABASE` 通常也應為 `marketplace`。只有確定資料表已建立在其他資料庫時才更改此值。上述命令適用於全新的資料庫；既有資料庫若已套用 migration 02，不要重跑 00 或 02，先確認 `users.avatar_url` 不存在，再只執行 migration 03。
@@ -113,6 +114,14 @@ Migration 03 為 `users` 加入 nullable `avatar_url`。無論新舊資料庫，
 ```bash
 mysql -h "$MYSQLHOST" -P "$MYSQLPORT" -u "$MYSQLUSER" -p "$MYSQLDATABASE" < Migration/03_user_avatar.sql
 ```
+
+Migration 05 為 `goods` 加入 nullable `price_updated_at`，賣家中心用它讓降價建議在調價後重新起算。新舊資料庫都只執行一次；**既有資料庫必須先執行這個 migration，再部署新版後端**，否則 `/seller/goods` 和調價會回傳 503。
+
+```bash
+mysql -h "$MYSQLHOST" -P "$MYSQLPORT" -u "$MYSQLUSER" -p "$MYSQLDATABASE" < Migration/05_price_updated_at.sql
+```
+
+`Migration/04_demo_goods.sql` 是選用的開發展示資料，不要在正式環境執行。
 
 啟動後端：
 

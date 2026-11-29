@@ -1,5 +1,6 @@
 import os
 import unittest
+from decimal import Decimal
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -113,6 +114,25 @@ class SellerApiTests(unittest.TestCase):
         args = update.call_args.args
         self.assertEqual((args[0], args[1]), (4, 7))
         self.assertTrue(args[2].urgent)
+
+    def test_price_change_time_recorded_only_when_price_differs(self) -> None:
+        for new_price, expected in (("399", True), ("500.00", False)):
+            with (
+                patch.object(main, "_database_config", return_value={}),
+                patch.object(main.mysql.connector, "connect") as connect,
+            ):
+                cursor = connect.return_value.cursor.return_value
+                cursor.fetchone.return_value = {
+                    "seller_id": 7,
+                    "status": "available",
+                    "price": Decimal("500.00"),
+                }
+                main._update_seller_good(
+                    4, 7, main.SellerGoodUpdate(price=Decimal(new_price))
+                )
+            statement = cursor.execute.call_args_list[-1].args[0]
+            self.assertEqual("price_updated_at = NOW()" in statement, expected)
+            connect.return_value.commit.assert_called_once()
 
     def test_impact_counts_completed_sales(self) -> None:
         with (
