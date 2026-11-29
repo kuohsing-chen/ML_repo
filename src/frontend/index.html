@@ -1,137 +1,264 @@
 <!doctype html>
 <html lang="zh-Hant">
   <head>
-    <meta charset="utf-8">
+    <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>找東西 · SmartDorm</title>
+    <title>NCU Marketplace｜校園二手市集</title>
     <link rel="stylesheet" href="styles.css">
   </head>
   <body>
-    <header class="topbar">
-      <div class="wrap">
-        <strong class="brand">SmartDorm</strong>
-        <span class="topbar-title">找東西</span>
-        <button
-          class="mobile-menu-toggle"
-          type="button"
-          aria-label="開啟導覽選單"
-          aria-controls="signedOutActions signedInActions"
-          aria-expanded="false"
-        >
-          <span aria-hidden="true">☰</span>
+    <div id="loading-bar" class="loading-bar" aria-hidden="true"></div>
+
+    <main class="shell">
+      <!-- 極簡頂部導覽列：左側品牌回首頁，右側登入個人頭像按鈕（收合各功能標籤） -->
+      <header class="site-nav">
+        <button id="brand-home" class="brand-home" type="button" aria-label="返回商品推薦主畫面">
+          <span class="brand-mark" aria-hidden="true">M</span>
+          <span>NCU Marketplace</span>
         </button>
-        <nav id="signedOutActions" class="topbar-actions" aria-label="帳號與刊登">
-          <a class="topbar-action" href="login.html">登入</a>
-          <a class="topbar-action" href="register.html">註冊</a>
-          <a class="topbar-action" href="sell.html">上架</a>
-        </nav>
-        <div id="signedInActions" class="topbar-actions account-actions" hidden>
-          <a class="topbar-action" href="favorites.html">收藏</a>
-          <a class="topbar-action" href="messages.html">訊息</a>
-          <a class="topbar-action" href="purchase.html">購買</a>
-          <a class="topbar-action" href="sell.html">上架</a>
-          <div id="accountArea" class="account-area">
-            <button
-              id="accountToggle"
-              class="avatar-button"
-              type="button"
-              aria-label="帳號選單"
-              aria-controls="accountDropdown"
-              aria-expanded="false"
-            >
-              <img id="accountAvatar" alt="" hidden>
-              <span id="accountInitial" aria-hidden="true">?</span>
-            </button>
-            <div id="accountDropdown" class="account-dropdown" hidden>
-              <span id="accountName" class="account-name"></span>
-              <button id="chooseAvatarButton" class="account-menu-action" type="button">
-                更換頭像
+
+        <div class="account-menu-anchor">
+          <button
+            id="avatar-trigger"
+            class="avatar-trigger"
+            type="button"
+            aria-haspopup="true"
+            aria-expanded="false"
+            aria-controls="account-popover"
+          >
+            <span id="avatar-circle" class="avatar-circle is-guest" aria-hidden="true">登</span>
+            <span id="avatar-label">登入</span>
+          </button>
+
+          <!-- 收合於右上角頭像下的個人功能選單 -->
+          <div id="account-popover" class="account-popover" role="menu" aria-label="個人功能選單">
+            <div class="account-popover-profile">
+              <span id="popover-avatar" class="avatar-circle is-guest" aria-hidden="true">訪</span>
+              <div>
+                <p id="popover-name" class="account-profile-name">訪客模式</p>
+                <p id="popover-sub" class="account-profile-sub">登入以刊登、收藏與聯絡賣家</p>
+              </div>
+            </div>
+
+            <nav class="account-menu-list" aria-label="功能導覽">
+              <button class="account-menu-item" data-tab="account" type="button" role="menuitem">
+                <span class="account-menu-item-left">
+                  <span class="account-menu-icon" aria-hidden="true">👤</span>
+                  <span>帳號與登入</span>
+                </span>
               </button>
-              <input
-                id="avatarInput"
-                type="file"
-                accept="image/jpeg,image/png,image/webp,image/gif"
-                hidden
-              >
-              <button id="logoutButton" class="account-menu-action" type="button">
-                登出
+              <button class="account-menu-item" data-tab="publish" type="button" role="menuitem">
+                <span class="account-menu-item-left">
+                  <span class="account-menu-icon" aria-hidden="true">＋</span>
+                  <span>刊登商品</span>
+                </span>
+              </button>
+              <button class="account-menu-item" data-tab="favorites" type="button" role="menuitem">
+                <span class="account-menu-item-left">
+                  <span class="account-menu-icon" aria-hidden="true">★</span>
+                  <span>收藏紀錄</span>
+                </span>
+              </button>
+              <button class="account-menu-item" data-tab="conversations" type="button" role="menuitem">
+                <span class="account-menu-item-left">
+                  <span class="account-menu-icon" aria-hidden="true">💬</span>
+                  <span>買賣家對話</span>
+                </span>
+                <span id="menu-unread-badge" class="unread-badge" hidden>0</span>
+              </button>
+              <button class="account-menu-item" data-tab="transactions" type="button" role="menuitem">
+                <span class="account-menu-item-left">
+                  <span class="account-menu-icon" aria-hidden="true">✓</span>
+                  <span>交易管理</span>
+                </span>
+              </button>
+            </nav>
+
+            <div id="popover-logout-wrap" hidden>
+              <div class="account-menu-divider"></div>
+              <button id="menu-logout" class="account-menu-item" type="button" role="menuitem">
+                <span class="account-menu-item-left">
+                  <span class="account-menu-icon" aria-hidden="true">↪</span>
+                  <span>登出帳號</span>
+                </span>
               </button>
             </div>
           </div>
         </div>
-      </div>
-    </header>
+      </header>
 
-    <main class="wrap">
-      <details class="api-settings">
-        <summary>API 連線設定</summary>
-        <label for="apiUrl">FastAPI 服務網址</label>
-        <input id="apiUrl" type="url" autocomplete="url">
-        <p>預設連線至 Railway；修改後會儲存在此瀏覽器。</p>
-      </details>
+      <!-- 主畫面：Google 風格居中搜尋 + 商品推薦 -->
+      <section id="goods" class="tab-content active">
+        <div class="hero-search">
+          <div class="hero-brand">
+            <h1 class="hero-title">中大<span>校園二手市集</span></h1>
+          </div>
 
-      <form id="searchForm" class="searchbox" role="search">
-        <input id="q" type="search" enterkeyhint="search" autocomplete="off"
-               placeholder="想找什麼？例如：300 元以下的除濕機或電風扇" aria-label="搜尋">
-        <button type="button" class="icon-btn" id="micBtn" aria-label="語音搜尋" title="語音搜尋" hidden>🎤</button>
-        <button type="button" class="icon-btn" id="camBtn" aria-label="用圖片搜尋" title="用圖片搜尋" hidden>📷</button>
-        <input type="file" id="imgInput" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
-        <button type="submit" class="go" aria-label="搜尋">搜尋</button>
-      </form>
+          <form id="search-form" class="search-pill">
+            <span class="search-pill-icon" aria-hidden="true">⌕</span>
+            <input id="search" type="search" placeholder="搜尋課本、宿舍用品、3C 或關鍵字…" aria-label="搜尋商品">
+            <button id="load-goods" type="submit">搜尋</button>
+          </form>
 
-      <div class="examples" id="examples">
-        <button type="button">有沒有 300 元以下的除濕機或電風扇？</button>
-        <button type="button">快考試了，有沒有財金系財務管理課本？</button>
-        <button type="button">附近便宜的收納櫃</button>
-        <button type="button">免費</button>
-      </div>
+          <div class="controls">
+            <div class="filter-field">
+              <input id="location" type="search" placeholder="面交地點" aria-label="地點">
+            </div>
 
-      <label class="ai-consent" id="aiConsentRow" hidden>
-        <input id="aiConsent" type="checkbox">
-        <span>我同意將搜尋文字或圖片送到已設定的 AI 服務進行理解／辨識</span>
-      </label>
+            <div class="price-range-group" aria-label="價格範圍">
+              <span class="price-range-prefix">NT$</span>
+              <input id="min-price" type="number" min="0" step="1" inputmode="numeric" placeholder="最低價" aria-label="最低價格">
+              <span class="price-range-sep">—</span>
+              <input id="max-price" type="number" min="0" step="1" inputmode="numeric" placeholder="最高價" aria-label="最高價格">
+            </div>
 
-      <div class="imgchip" id="imgChip" hidden>
-        <img id="imgThumb" alt="">
-        <span>用圖片找相似商品</span>
-        <button type="button" id="imgClear" aria-label="取消圖片搜尋">×</button>
-      </div>
+            <!-- 排序選單：互動文字維持綠色系 -->
+            <div id="sort-dropdown" class="sort-dropdown">
+              <input id="sort" type="hidden" value="newest">
+              <button id="sort-trigger" class="sort-trigger" type="button" aria-haspopup="listbox" aria-expanded="false">
+                <span id="sort-label">最新刊登</span>
+                <span class="sort-chevron" aria-hidden="true">▾</span>
+              </button>
+              <div class="sort-menu" role="listbox" aria-label="商品排序">
+                <button class="sort-option is-selected" data-value="newest" type="button" role="option" aria-selected="true">
+                  <span>最新刊登</span>
+                </button>
+                <button class="sort-option" data-value="price_asc" type="button" role="option" aria-selected="false">
+                  <span>價格由低到高</span>
+                </button>
+                <button class="sort-option" data-value="price_desc" type="button" role="option" aria-selected="false">
+                  <span>價格由高到低</span>
+                </button>
+              </div>
+            </div>
+          </div>
 
-      <section class="controls" aria-label="篩選與排序">
-        <label class="ctl">
-          <span>我的宿舍</span>
-          <select id="location"><option value="">不指定</option></select>
-        </label>
-        <label class="ctl">
-          <span>排序</span>
-          <select id="sort">
-            <option value="smart">✨ 智慧推薦</option>
-            <option value="price_asc">價格低到高</option>
-            <option value="price_desc">價格高到低</option>
-            <option value="nearest">距離最近</option>
-            <option value="newest">最新上架</option>
-          </select>
-        </label>
-        <label class="ctl budget">
-          <span>預算上限</span>
-          <input id="maxPrice" type="number" inputmode="numeric" min="0" placeholder="不限">
-        </label>
+          <div class="tag-filter-bar" aria-label="熱門分類">
+            <button class="tag-filter-btn active" data-tag="" type="button">全部推薦</button>
+            <button class="tag-filter-btn" data-tag="textbook" type="button">二手課本</button>
+            <button class="tag-filter-btn" data-tag="dorm" type="button">宿舍家電</button>
+            <button class="tag-filter-btn" data-tag="electronics" type="button">3C 周邊</button>
+            <button class="tag-filter-btn" data-tag="stationery" type="button">文具筆記</button>
+          </div>
+        </div>
+
+        <div class="recommend-header">
+          <h2>為你推薦</h2>
+          <p class="recommend-sub">依校內最新上架與熱門條件精選</p>
+        </div>
+
+        <div id="goods-grid" class="goods-grid"></div>
+
+        <div id="scroll-sentinel" class="scroll-sentinel" aria-live="polite"></div>
       </section>
 
-      <div class="filters" id="filters" aria-label="快速篩選">
-        <button type="button" class="chip" data-badge="sweet">🍬 甜甜價</button>
-        <button type="button" class="chip" data-badge="urgent">⏰ 急售</button>
-        <button type="button" class="chip" data-badge="immediate">⚡ 可立即取貨</button>
-      </div>
+      <!-- 子頁 1：帳號（登入與註冊） -->
+      <section id="account" class="tab-content">
+        <div class="subpage-bar">
+          <button class="back-home-btn" data-back-home type="button">← 返回商品推薦</button>
+          <span class="muted">帳號與個人登入</span>
+        </div>
 
-      <div class="intent" id="intent" hidden></div>
+        <div class="account-layout">
+          <form id="login-form" class="panel form-card">
+            <h2>登入</h2>
+            <label>帳號或 Email<input name="identifier" required></label>
+            <label>密碼<input name="password" type="password" required></label>
+            <div class="account-actions">
+              <button type="submit">登入</button>
+              <button id="logout" class="secondary" type="button">登出</button>
+            </div>
+            <p id="session-state" class="muted">目前未登入</p>
+          </form>
 
-      <p class="count" id="count" aria-live="polite"></p>
-      <div id="results" class="results"></div>
-      <div id="empty" class="empty" hidden></div>
+          <form id="register-form" class="panel form-card">
+            <div class="section-heading">
+              <h2>註冊新帳號</h2>
+            </div>
+            <label>學號<input name="student_id" pattern="[0-9]{9}" maxlength="9" placeholder="9 位數字學號" required></label>
+            <label>學院<input name="college" placeholder="例如：資訊電機學院" required></label>
+            <label>年級<input name="grade" placeholder="例如：U2" required></label>
+            <label>帳號<input name="username" required></label>
+            <label>Email<input name="email" type="email" required></label>
+            <label>密碼<input name="password" type="password" minlength="8" placeholder="至少 8 個字元" required></label>
+            <button type="submit">建立帳號</button>
+          </form>
+        </div>
+      </section>
+
+      <!-- 子頁 2：刊登商品 -->
+      <section id="publish" class="tab-content">
+        <div class="subpage-bar">
+          <button class="back-home-btn" data-back-home type="button">← 返回商品推薦</button>
+          <span class="muted">刊登你的校園二手好物</span>
+        </div>
+
+        <form id="publish-form" class="panel form-card wide">
+          <div class="section-heading">
+            <h2>刊登商品</h2>
+          </div>
+          <label>商品名稱<input name="name" maxlength="100" required></label>
+          <label>商品描述<textarea name="description" rows="4" placeholder="說明書況、使用痕跡與方便面交時間"></textarea></label>
+          <div class="two-columns">
+            <label>價格 (NT$)<input name="price" type="number" min="1" step="1" inputmode="numeric" required></label>
+            <label>數量<input name="quantity" type="number" min="1" step="1" value="1" inputmode="numeric" required></label>
+          </div>
+          <label>面交地點<input name="location" maxlength="100" placeholder="例如：中央大學 工程五館" required></label>
+          <button type="submit">送出刊登</button>
+        </form>
+      </section>
+
+      <!-- 子頁 3：收藏紀錄 -->
+      <section id="favorites" class="tab-content">
+        <div class="subpage-bar">
+          <button class="back-home-btn" data-back-home type="button">← 返回商品推薦</button>
+          <button id="load-favorites" class="secondary" type="button">重新載入</button>
+        </div>
+        <div class="section-heading">
+          <h2>收藏紀錄</h2>
+        </div>
+        <div id="favorites-grid" class="goods-grid"></div>
+      </section>
+
+      <!-- 子頁 4：買賣家對話 -->
+      <section id="conversations" class="tab-content">
+        <div class="subpage-bar">
+          <button class="back-home-btn" data-back-home type="button">← 返回商品推薦</button>
+          <button id="load-conversations" class="secondary" type="button">更新對話</button>
+        </div>
+        <div class="conversations-layout">
+          <div id="conversation-list" class="panel conversation-list">
+            <p class="empty-state">登入後可查看買賣家對話紀錄</p>
+          </div>
+          <div class="panel chat-panel">
+            <div class="chat-header">
+              <strong id="chat-title">請選擇一則對話</strong>
+            </div>
+            <div id="chat-messages" class="chat-messages"></div>
+            <form id="chat-form" class="chat-composer">
+              <input id="chat-input" type="text" placeholder="輸入訊息…" autocomplete="off" disabled>
+              <button id="chat-send" type="submit" disabled>傳送</button>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- 子頁 5：交易管理 -->
+      <section id="transactions" class="tab-content">
+        <div class="subpage-bar">
+          <button class="back-home-btn" data-back-home type="button">← 返回商品推薦</button>
+          <button id="load-transactions" class="secondary" type="button">更新交易</button>
+        </div>
+        <div class="section-heading">
+          <h2>交易管理</h2>
+        </div>
+        <div id="transactions-list" class="transactions-list">
+          <p class="empty-state">登入後可查看待處理與歷史交易</p>
+        </div>
+      </section>
+
+      <div id="toast" class="toast" role="status" aria-live="polite"></div>
     </main>
-    <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <script src="app.js"></script>
-    <script src="navigation.js"></script>
   </body>
 </html>

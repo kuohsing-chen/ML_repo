@@ -1,0 +1,94 @@
+/* ==========================================================================
+   Page: 我的收藏 & 瀏覽紀錄 (Favorites & Browse History)
+   對應：index.html (#favorites, #favorites-grid) 與 GET /favorites、/browse-history
+   ========================================================================== */
+
+#favorites .section-heading {
+  margin-top: 0;
+  margin-bottom: 18px;
+  padding: 14px 18px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-xs);
+}
+
+/* 收藏按鈕已收藏狀態（加入心跳彈跳回饋） */
+button.favorite-btn.is-favorited {
+  border-color: var(--color-green-200);
+  background: var(--color-green-50);
+  color: var(--color-green-700);
+  animation: tactilePop 360ms var(--ease-spring);
+}
+
+button.favorite-btn.is-favorited:hover:not(:disabled) {
+  border-color: var(--color-danger);
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+}
+
+/* --- 瀏覽紀錄時間軸清單 (GET /browse-history) --- */
+.history-list {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.history-item {
+  display: grid;
+  grid-template-columns: 76px 1fr auto;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 16px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-xs);
+  animation: cardReveal var(--duration-base) var(--ease-standard) both;
+  transition:
+    transform var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-base) var(--ease-standard);
+}
+
+.history-item:hover {
+  transform: translateX(4px);
+  border-color: var(--color-green-200);
+  box-shadow: var(--shadow-sm);
+}
+
+.history-thumb {
+  width: 76px;
+  height: 58px;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+  background: var(--color-cream-200);
+}
+
+.history-info h3 {
+  margin: 0 0 4px;
+  font-size: var(--text-base);
+}
+
+.history-info p {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.history-time {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+@media (max-width: 620px) {
+  .history-item {
+    grid-template-columns: 64px 1fr;
+  }
+
+  .history-time {
+    grid-column: 1 / -1;
+  }
+}

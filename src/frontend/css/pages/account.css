@@ -1,0 +1,88 @@
+/* ==========================================================================
+   Page: 帳號管理 — 註冊與登入 (Account)
+   對應：index.html (#account, #register-form, #login-form, #session-state)
+   ========================================================================== */
+
+.account-layout {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  align-items: start;
+}
+
+#register-form,
+#login-form {
+  position: relative;
+  overflow: hidden;
+  border-top: 3px solid var(--color-green-500);
+}
+
+#login-form {
+  border-top-color: var(--color-green-300);
+}
+
+/* 登入狀態顯示條 */
+#session-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  margin-top: 4px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-cream-100);
+  color: var(--color-text-secondary);
+  font-weight: 600;
+  transition:
+    background-color var(--duration-base) var(--ease-standard),
+    border-color var(--duration-base) var(--ease-standard),
+    color var(--duration-base) var(--ease-standard);
+}
+
+#session-state::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-cream-400);
+  flex-shrink: 0;
+}
+
+/* 登入成功後可加上 .is-authenticated 突顯綠色登入狀態 */
+#session-state.is-authenticated {
+  border-color: var(--color-green-200);
+  background: var(--color-green-50);
+  color: var(--color-green-700);
+}
+
+#session-state.is-authenticated::before {
+  background: var(--color-success);
+  box-shadow: 0 0 0 3px var(--color-success-bg);
+}
+
+/* 帳號頁表單操作按鈕組 */
+.account-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.account-actions button {
+  flex: 1;
+}
+
+/* 欄位格式無效（使用者填寫後）柔和提示 */
+#account input:user-invalid {
+  border-color: var(--color-danger);
+  background-color: #fffbfa;
+}
+
+#account input:user-valid {
+  border-color: var(--color-green-300);
+}
+
+@media (max-width: 760px) {
+  .account-layout {
+    grid-template-columns: 1fr;
+  }
+}

@@ -178,7 +178,7 @@ FastAPI 會把這個路由轉成一個 API。瀏覽器呼叫 `GET /health` 時�
 
 資料庫相關路由需要先建立 `Migration/00_init.sql` 的資料表。開啟 `/docs` 後也能直接測試每個路由。
 
-若資料庫已執行過初始 schema，交易功能還需要執行一次 `Migration/02_transaction_quantity.sql`，為 `transactions` 加上購買數量欄位。新資料庫則先執行 `00_init.sql`，再執行 `02_transaction_quantity.sql`。頭像功能透過 `Migration/03_user_avatar.sql` 新增 `users.avatar_url`；新資料庫在 `00_init.sql` 後執行，既有資料庫確認欄位不存在後執行一次。
+若資料庫已執行過初始 schema，交易功能還需要執行一次 `Migration/02_transaction_quantity.sql`，為 `transactions` 加上購買數量欄位。新資料庫則先執行 `00_init.sql`，再執行 `02_transaction_quantity.sql`。
 
 註冊資料會存入 `users`，密碼以 Argon2 雜湊後保存，不會存明文。登入成功後，回應會附上 60 分鐘有效的 Bearer token。設定本機或部署環境的 `AUTH_TOKEN_SECRET` 為至少 32 個字元的隨機值；可以用 `python -c "import secrets; print(secrets.token_hex(32))"` 產生，並且不要把正式密鑰提交到 Git。
 
@@ -252,8 +252,7 @@ GET /goods?page=1&page_size=20
 - `page_size` 只接受 `20`、`50` 或 `100`，預設為 `20`；其他值會收到 HTTP `422`。
 - 每項商品都有 `image_urls` 陣列；沒有圖片時為空陣列，多張圖片會全部列出。
 - 圖片使用公開的 Cloudflare R2 網址：`https://pub-da9bdc63809a483993f5eefb1f01f8ef.r2.dev`。目前圖片放在 bucket 根目錄，因此 object key 是檔名，例如 `87610895_p0_master1200.jpg`。
-- `goods_images.image_url` 可存完整網址或 object key；API 會將 object key 加上 R2 公開網域，再放進 `image_urls`。前端可直接用回傳網址作為圖片元素的 `src`。
-- 賣家可呼叫 `POST /goods/with-image` 以 multipart 上傳 JPG、PNG、WebP 或 GIF（最多 8 MB），後端會把檔案存入 R2。需在後端設定 `R2_ACCOUNT_ID`、`R2_BUCKET_NAME`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY` 及 `R2_PUBLIC_BASE_URL`；R2 憑證不可放在前端。
+- `goods_images.image_url` 可存完整網址或只有檔名；API 會將檔名加上 R2 公開網域，再放進 `image_urls`。API 不讀取圖片檔案或產生簽名網址，前端可直接用回傳網址作為圖片元素的 `src`。
 - 若日後更換公開網域，可在本機 `.env.local` 或 Railway FastAPI 服務的 Variables 設定 `R2_PUBLIC_BASE_URL`；預設值就是上面的 R2 網域。
 - `has_next` 為 `true` 表示還有下一頁，前端可據此顯示「下一頁」按鈕。
 

@@ -1,742 +1,625 @@
-const DEFAULT_API_URL =
-  "https://marketplace-api-production-153a0a25.up.railway.app";
-const state = { badges: new Set(), image: null, aiEnabled: false, seq: 0 };
-const $ = (id) => document.getElementById(id);
-let currentUser = null;
+const API_BASE_URL = "https://marketplace-api-production-153a0a25.up.railway.app";
 
-function toast(message) {
-  const node = $("toast");
-  node.textContent = message;
-  node.classList.add("show");
-  clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => node.classList.remove("show"), 2600);
-}
-
-function element(tag, className, text) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-
-const BADGE_LABEL = {
-  sweet: "🍬 甜甜價",
-  urgent: "⏰ 急售",
-  immediate: "⚡ 可立即取貨",
-};
-const ICONS = [
-  [/風扇|電扇|循環扇/, "🌀"],
-  [/除濕|乾燥|防潮/, "💧"],
-  [/課本|教科書|原文書|書/, "📚"],
-  [/燈/, "💡"],
-  [/吹風機/, "💨"],
-  [/收納|置物|櫃|架/, "🗄️"],
-  [/電鍋|快煮壺|熱水壺/, "🍲"],
-  [/冰箱/, "🧊"],
-  [/被|枕|床/, "🛏️"],
-  [/椅/, "🪑"],
-  [/桌/, "🪵"],
-  [/延長線|插座/, "🔌"],
-  [/腳踏車|單車/, "🚲"],
-  [/螢幕|電腦|筆電/, "🖥️"],
-  [/傘/, "☂️"],
-  [/瑜珈|運動/, "🧘"],
-];
-const iconFor = (name) =>
-  ICONS.find(([pattern]) => pattern.test(name))?.[1] || "📦";
-const hueFor = (id) => (id * 47) % 360;
-
-const store = {
-  get(key) {
-    try {
-      return localStorage.getItem(key);
-    } catch {
-      return null;
-    }
-  },
-  set(key, value) {
-    try {
-      localStorage.setItem(key, value);
-    } catch {
-      toast("瀏覽器未允許儲存設定。");
-    }
-  },
+const storage = {
+  token: "marketplace_access_token",
+  userId: "marketplace_user_id",
+  username: "marketplace_username",
 };
 
-function getApiUrl() {
-  return $("apiUrl").value.trim().replace(/\/+$/, "");
+const state = {
+  page: 1,
+  pageSize: 20,
+  hasNext: false,
+  isLoading: false,
+  loadedCount: 0,
+  tag: "",
+  activeTab: "goods",
+};
+
+const elements = {
+  loadingBar: document.querySelector("#loading-bar"),
+  brandHome: document.querySelector("#brand-home"),
+  avatarTrigger: document.querySelector("#avatar-trigger"),
+  avatarCircle: document.querySelector("#avatar-circle"),
+  avatarLabel: document.querySelector("#avatar-label"),
+  accountPopover: document.querySelector("#account-popover"),
+  popoverAvatar: document.querySelector("#popover-avatar"),
+  popoverName: document.querySelector("#popover-name"),
+  popoverSub: document.querySelector("#popover-sub"),
+  popoverLogoutWrap: document.querySelector("#popover-logout-wrap"),
+  goodsGrid: document.querySelector("#goods-grid"),
+  favoritesGrid: document.querySelector("#favorites-grid"),
+  transactionsList: document.querySelector("#transactions-list"),
+  conversationList: document.querySelector("#conversation-list"),
+  scrollSentinel: document.querySelector("#scroll-sentinel"),
+  sortDropdown: document.querySelector("#sort-dropdown"),
+  sortTrigger: document.querySelector("#sort-trigger"),
+  sortLabel: document.querySelector("#sort-label"),
+  sortInput: document.querySelector("#sort"),
+  minPrice: document.querySelector("#min-price"),
+  maxPrice: document.querySelector("#max-price"),
+  toast: document.querySelector("#toast"),
+};
+
+function getToken() {
+  return localStorage.getItem(storage.token);
 }
 
-function getAccessToken() {
-  try {
-    return sessionStorage.getItem("marketplace_access_token");
-  } catch {
-    return null;
+function setLoadingBar(active) {
+  if (!elements.loadingBar) return;
+  elements.loadingBar.classList.toggle("is-active", active);
+}
+
+function setSession(token, userId, username = "") {
+  if (token) {
+    localStorage.setItem(storage.token, token);
+  } else {
+    localStorage.removeItem(storage.token);
   }
+
+  if (userId) {
+    localStorage.setItem(storage.userId, String(userId));
+  } else {
+    localStorage.removeItem(storage.userId);
+  }
+
+  if (username) {
+    localStorage.setItem(storage.username, username);
+  } else if (!token) {
+    localStorage.removeItem(storage.username);
+  }
+
+  updateSessionState();
 }
 
-function getLoginUrl(returnTarget = location.href) {
-  const returnUrl = new URL(returnTarget, location.href);
-  const loginUrl = new URL("login.html", location.href);
-  loginUrl.searchParams.set(
-    "next",
-    `${returnUrl.pathname}${returnUrl.search}${returnUrl.hash}`,
-  );
-  return loginUrl.href;
+function updateSessionState() {
+  const loggedIn = Boolean(getToken());
+  const userId = localStorage.getItem(storage.userId);
+  const username = localStorage.getItem(storage.username) || (userId ? `會員 #${userId}` : "");
+  const initial = loggedIn ? (username.trim().charAt(0).toUpperCase() || "會") : "登";
+
+  const sessionEl = document.querySelector("#session-state");
+  if (sessionEl) {
+    sessionEl.textContent = loggedIn ? `已登入（${username}）` : "目前未登入";
+    sessionEl.classList.toggle("is-authenticated", loggedIn);
+  }
+
+  elements.avatarCircle.textContent = initial;
+  elements.avatarCircle.classList.toggle("is-guest", !loggedIn);
+  elements.avatarLabel.textContent = loggedIn ? username : "登入";
+
+  elements.popoverAvatar.textContent = loggedIn ? initial : "訪";
+  elements.popoverAvatar.classList.toggle("is-guest", !loggedIn);
+  elements.popoverName.textContent = loggedIn ? username : "訪客模式";
+  elements.popoverSub.textContent = loggedIn ? `使用者 ID：${userId || "—"}` : "登入以刊登、收藏與聯絡賣家";
+  elements.popoverLogoutWrap.hidden = !loggedIn;
 }
 
-function setApiError(payload, status) {
+function showToast(message, isError = false) {
+  elements.toast.textContent = message;
+  elements.toast.className = `toast show${isError ? " error" : ""}`;
+  window.clearTimeout(showToast.timer);
+  showToast.timer = window.setTimeout(() => {
+    elements.toast.className = "toast";
+  }, 3000);
+}
+
+function formatError(payload, status) {
   if (typeof payload.detail === "string") return payload.detail;
   if (Array.isArray(payload.detail)) {
     return payload.detail.map((item) => item.msg).join("；");
   }
-  return `搜尋失敗（HTTP ${status}）`;
+  return `請求失敗（HTTP ${status}）`;
 }
 
-function getApiError(payload, status) {
-  return payload && typeof payload === "object"
-    ? setApiError(payload, status)
-    : `API 請求失敗（HTTP ${status}）`;
-}
-
-async function addFavorite(goodId, button) {
-  const token = getAccessToken();
-  if (!token) {
-    location.assign(getLoginUrl());
-    return;
+async function apiRequest(path, options = {}) {
+  const headers = new Headers(options.headers || {});
+  if (options.body && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+  if (getToken()) {
+    headers.set("Authorization", `Bearer ${getToken()}`);
   }
 
-  button.disabled = true;
-  button.textContent = "收藏中…";
+  let response;
   try {
-    const response = await fetch(`${getApiUrl()}/favorites/${goodId}`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}` },
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      ...options,
+      headers,
     });
-    const result = await response.json();
-    if (response.status === 401) {
-      endSession();
-      location.assign(getLoginUrl());
-      return;
-    }
-    if (response.status === 409) {
-      button.textContent = "已收藏";
-      button.classList.add("is-saved");
-      toast("這項商品已在收藏中。");
-      return;
-    }
-    if (!response.ok) {
-      throw new Error(getApiError(result, response.status));
-    }
-    button.textContent = "已收藏";
-    button.classList.add("is-saved");
-    toast("已加入收藏。");
   } catch (error) {
-    button.disabled = false;
-    button.textContent = "♡ 收藏";
-    toast(`加入收藏失敗：${error.message}`);
+    throw new Error(`無法連線到伺服器：${error.message}`);
   }
+
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(formatError(payload, response.status));
+  }
+  return payload;
 }
 
-function startConversation(good) {
-  const conversationUrl = new URL("messages.html", location.href);
-  conversationUrl.searchParams.set("good_id", String(good.id));
-  conversationUrl.searchParams.set("good_name", good.name);
-  conversationUrl.searchParams.set("seller_id", String(good.seller_id));
-  if (!getAccessToken()) {
-    location.assign(getLoginUrl(conversationUrl.href));
-    return;
-  }
-  if (currentUser?.id === good.seller_id) {
-    toast("不能對自己刊登的商品發訊息。");
-    return;
-  }
-  location.assign(conversationUrl.href);
-}
-
-function startPurchase(good) {
-  const purchaseUrl = new URL("purchase.html", location.href);
-  purchaseUrl.searchParams.set("good_id", String(good.id));
-  if (!getAccessToken()) {
-    location.assign(getLoginUrl(purchaseUrl.href));
-    return;
-  }
-  if (currentUser?.id === good.seller_id) {
-    toast("不能購買自己刊登的商品。");
-    return;
-  }
-  location.assign(purchaseUrl.href);
-}
-
-function goodDetailsUrl(goodId) {
-  const detailUrl = new URL("good.html", location.href);
-  detailUrl.searchParams.set("good_id", String(goodId));
-  detailUrl.searchParams.set(
-    "return_to",
-    `${location.pathname}${location.search}${location.hash}`,
-  );
-  return detailUrl.href;
-}
-
-function renderSignedOut() {
-  currentUser = null;
-  $("signedOutActions").hidden = false;
-  $("signedInActions").hidden = true;
-  $("accountDropdown").hidden = true;
-  $("accountToggle").setAttribute("aria-expanded", "false");
-}
-
-function renderSignedIn(profile) {
-  currentUser = profile;
-  $("signedOutActions").hidden = true;
-  $("signedInActions").hidden = false;
-  $("accountName").textContent = profile.username;
-  $("accountToggle").setAttribute(
-    "aria-label",
-    `帳號選單：${profile.username}`,
-  );
-  $("accountInitial").textContent =
-    Array.from(profile.username.trim())[0] || "用";
-
-  const avatar = $("accountAvatar");
-  avatar.onerror = () => {
-    avatar.hidden = true;
-    $("accountInitial").hidden = false;
-  };
-  if (profile.avatar_url) {
-    avatar.src = profile.avatar_url;
-    avatar.hidden = false;
-    $("accountInitial").hidden = true;
-  } else {
-    avatar.removeAttribute("src");
-    avatar.hidden = true;
-    $("accountInitial").hidden = false;
-  }
-}
-
-function endSession(message) {
-  try {
-    sessionStorage.removeItem("marketplace_access_token");
-  } catch {
-    toast("瀏覽器未允許清除登入憑證。");
-    return;
-  }
-  renderSignedOut();
-  if (message) toast(message);
-}
-
-async function loadCurrentUser() {
-  let token;
-  try {
-    token = sessionStorage.getItem("marketplace_access_token");
-  } catch {
-    renderSignedOut();
-    toast("無法讀取登入狀態，請重新登入。");
-    return;
-  }
-  if (!token) {
-    renderSignedOut();
-    return;
-  }
-
-  renderSignedIn({ username: "使用者", avatar_url: null });
-  try {
-    const response = await fetch(`${getApiUrl()}/users/me`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    const profile = await response.json();
-    if (response.status === 401) {
-      endSession("登入狀態已失效，請重新登入。");
-      return;
+/* --- 非負數價格防呆：禁止負號與科學記號，並自動歸零修正 --- */
+function bindNonNegativeInput(input) {
+  if (!input) return;
+  input.addEventListener("keydown", (event) => {
+    if (["-", "+", "e", "E"].includes(event.key)) {
+      event.preventDefault();
     }
-    if (!response.ok) {
-      throw new Error(getApiError(profile, response.status));
+  });
+  input.addEventListener("input", () => {
+    if (input.value === "") return;
+    const numeric = Number(input.value);
+    if (Number.isNaN(numeric) || numeric < 0) {
+      input.value = "0";
     }
-    if (
-      !profile ||
-      typeof profile.username !== "string" ||
-      (profile.avatar_url !== null &&
-        typeof profile.avatar_url !== "string")
-    ) {
-      throw new Error("帳號資料格式不正確。");
-    }
-    renderSignedIn(profile);
-  } catch (error) {
-    toast(`無法載入帳號資訊：${error.message}`);
-  }
-}
-
-async function uploadAvatar(file) {
-  if (file.size > 8 * 1024 * 1024) {
-    toast("圖片太大（上限 8MB）");
-    return;
-  }
-  if (!["image/jpeg", "image/png", "image/webp", "image/gif"].includes(file.type)) {
-    toast("只能上傳 JPG、PNG、WebP 或 GIF 圖片");
-    return;
-  }
-
-  let token;
-  try {
-    token = sessionStorage.getItem("marketplace_access_token");
-  } catch {
-    toast("無法讀取登入憑證，請重新登入。");
-    return;
-  }
-  if (!token) {
-    renderSignedOut();
-    toast("請先登入再更換頭像。");
-    return;
-  }
-
-  const formData = new FormData();
-  formData.append("image", file);
-  try {
-    const response = await fetch(`${getApiUrl()}/users/me/avatar`, {
-      method: "PUT",
-      headers: { Authorization: `Bearer ${token}` },
-      body: formData,
-    });
-    const result = await response.json();
-    if (response.status === 401) {
-      endSession("登入狀態已失效，請重新登入。");
-      return;
-    }
-    if (!response.ok) {
-      throw new Error(getApiError(result, response.status));
-    }
-    if (typeof result.avatar_url !== "string") {
-      throw new Error("頭像更新回應格式不正確。");
-    }
-    renderSignedIn({ ...currentUser, avatar_url: result.avatar_url });
-    toast("頭像已更新。");
-  } catch (error) {
-    toast(`頭像更新失敗：${error.message}`);
-  }
-}
-
-async function init() {
-  const params = new URLSearchParams(location.search);
-  $("apiUrl").value =
-    params.get("api_url") ||
-    store.get("marketplace_api_url") ||
-    DEFAULT_API_URL;
-  if (params.has("api_url")) {
-    store.set("marketplace_api_url", $("apiUrl").value);
-  }
-
-  $("location").replaceChildren(new Option("不指定", ""));
-  state.aiEnabled = false;
-  $("aiConsent").checked = false;
-  $("aiConsentRow").hidden = true;
-  $("camBtn").hidden = true;
-  try {
-    const response = await fetch(`${getApiUrl()}/search/config`);
-    const config = await response.json();
-    if (!response.ok) throw new Error(setApiError(config, response.status));
-    state.aiEnabled = Boolean(config.aiEnabled);
-    for (const dorm of config.dorms) {
-      $("location").add(new Option(dorm, dorm));
-    }
-    $("aiConsentRow").hidden = !state.aiEnabled;
-    syncAiControls();
-  } catch (error) {
-    toast(`無法讀取搜尋設定：${error.message}`);
-  }
-
-  $("location").value =
-    params.get("location") || store.get("sd_location") || "";
-  $("sort").value = params.get("sort") || "smart";
-  $("maxPrice").value = params.get("max_price") || "";
-  $("q").value = params.get("q") || "";
-  (params.get("badge") || "")
-    .split(",")
-    .filter(Boolean)
-    .forEach((badge) => state.badges.add(badge));
-  syncChips();
-  search();
-}
-
-function syncChips() {
-  document
-    .querySelectorAll("#filters .chip")
-    .forEach((chip) =>
-      chip.classList.toggle("on", state.badges.has(chip.dataset.badge)),
-    );
-}
-
-function params() {
-  const searchParams = new URLSearchParams();
-  const query = $("q").value.trim();
-  if (query && !state.image) searchParams.set("q", query);
-  if ($("location").value) {
-    searchParams.set("location", $("location").value);
-  }
-  searchParams.set("sort", $("sort").value);
-  if ($("maxPrice").value !== "") {
-    searchParams.set("max_price", $("maxPrice").value);
-  }
-  if (state.aiEnabled && $("aiConsent").checked) {
-    searchParams.set("use_ai", "true");
-  }
-  if (state.badges.size) {
-    searchParams.set("badge", [...state.badges].join(","));
-  }
-  return searchParams;
-}
-
-async function search() {
-  if (!getApiUrl()) {
-    toast("請先設定 FastAPI 服務網址。");
-    return;
-  }
-  const searchParams = params();
-  history.replaceState(
-    null,
-    "",
-    searchParams.toString() ? `?${searchParams}` : location.pathname,
-  );
-  const sequence = ++state.seq;
-  $("empty").hidden = true;
-  $("count").textContent = "搜尋中…";
-  const results = $("results");
-  results.replaceChildren(
-    element("div", "skeleton"),
-    element("div", "skeleton"),
-    element("div", "skeleton"),
-  );
-
-  try {
-    let response;
-    if (state.image) {
-      const formData = new FormData();
-      formData.append("image", state.image);
-      if ($("q").value.trim()) formData.append("text", $("q").value.trim());
-      for (const [key, value] of searchParams) {
-        if (key !== "q") formData.append(key, value);
-      }
-      response = await fetch(`${getApiUrl()}/search/image`, {
-        method: "POST",
-        body: formData,
-      });
-    } else {
-      response = await fetch(`${getApiUrl()}/search?${searchParams}`);
-    }
-    const data = await response.json();
-    if (sequence !== state.seq) return;
-    if (!response.ok) throw new Error(setApiError(data, response.status));
-    render(data);
-  } catch (error) {
-    if (sequence !== state.seq) return;
-    results.replaceChildren();
-    $("count").textContent = "";
-    showEmpty("😵", error.message || "搜尋失敗，請稍後再試。");
-  }
-}
-
-function renderIntent(intent, query) {
-  const box = $("intent");
-  box.replaceChildren();
-  const hasInfo =
-    intent.terms.length > 0 ||
-    intent.maxPrice !== null ||
-    intent.minPrice !== null ||
-    intent.summary;
-  if (!hasInfo || (!query && !state.image)) {
-    box.hidden = true;
-    return;
-  }
-  box.hidden = false;
-  box.append(element("b", "", "🤖 我理解你想找："));
-  if (intent.summary) box.append(document.createTextNode(intent.summary));
-
-  const tags = element("div", "tags");
-  intent.terms.forEach((term) => tags.append(element("span", "tag", term)));
-  if (intent.minPrice !== null && intent.maxPrice !== null) {
-    tags.append(
-      element("span", "tag", `NT$${intent.minPrice}～${intent.maxPrice}`),
-    );
-  } else if (intent.maxPrice !== null) {
-    tags.append(
-      element(
-        "span",
-        "tag",
-        intent.maxPrice === 0 ? "免費" : `NT$${intent.maxPrice} 以內`,
-      ),
-    );
-  } else if (intent.minPrice !== null) {
-    tags.append(element("span", "tag", `NT$${intent.minPrice} 以上`));
-  }
-  const preferences = {
-    cheap: "偏好便宜",
-    nearby: "偏好附近",
-    immediate: "想盡快取貨",
-  };
-  Object.entries(intent.prefer)
-    .filter(([, enabled]) => enabled)
-    .forEach(([key]) =>
-      tags.append(element("span", "tag", preferences[key])),
-    );
-  box.append(tags);
-  if (intent.synonyms?.length) {
-    box.append(
-      element("div", "src", `也一併搜尋相近的：${intent.synonyms.join("、")}`),
-    );
-  }
-}
-
-function card(good) {
-  const article = element("article", "card");
-  const cover = element("div", "cover");
-  if (good.image_urls?.[0]) {
-    const image = element("img");
-    image.src = good.image_urls[0];
-    image.alt = good.name;
-    image.loading = "lazy";
-    cover.append(image);
-  } else {
-    cover.style.background = `hsl(${hueFor(good.id)} 55% 90%)`;
-    cover.textContent = iconFor(good.name);
-  }
-  const imageLink = element("a", "good-card-image-link");
-  imageLink.href = goodDetailsUrl(good.id);
-  imageLink.setAttribute("aria-label", `查看商品詳情：${good.name}`);
-  imageLink.append(cover);
-
-  const body = element("div", "body");
-  const row = element("div", "row1");
-  const nameLink = element("a", "good-card-name-link");
-  nameLink.href = goodDetailsUrl(good.id);
-  nameLink.append(element("h3", "name", good.name));
-  row.append(nameLink);
-  if ($("sort").value === "smart") {
-    row.append(element("span", "score", `${good.match.score}% 推薦`));
-  }
-  body.append(row);
-
-  const price = Number(good.price);
-  body.append(
-    element(
-      "div",
-      price === 0 ? "price free" : "price",
-      price === 0 ? "免費" : `NT$ ${price.toLocaleString()}`,
-    ),
-  );
-
-  const where = [
-    good.location,
-    good.match.distance.label && good.match.distance.tier !== 2
-      ? good.match.distance.label
-      : null,
-  ].filter(Boolean);
-  body.append(
-    element(
-      "div",
-      "meta",
-      `📍 ${where.join(" · ")}${good.quantity > 1 ? ` · 剩 ${good.quantity} 件` : ""}`,
-    ),
-  );
-
-  const badges = element("div", "badges");
-  good.match.badges.forEach((badge) =>
-    badges.append(
-      element("span", `badge ${badge}`, BADGE_LABEL[badge] || badge),
-    ),
-  );
-  if (good.match.condition) {
-    badges.append(element("span", "badge", good.match.condition));
-  }
-  if (badges.children.length) body.append(badges);
-
-  if (good.match.reasons.length) {
-    const why = element("p", "why");
-    why.append(
-      element("b", "", "為什麼推薦："),
-      document.createTextNode(good.match.reasons.join("、")),
-    );
-    body.append(why);
-  }
-  const favoriteButton = element("button", "favorite-button", "♡ 收藏");
-  favoriteButton.type = "button";
-  favoriteButton.setAttribute("aria-label", `收藏商品：${good.name}`);
-  favoriteButton.addEventListener("click", () =>
-    addFavorite(good.id, favoriteButton),
-  );
-  body.append(favoriteButton);
-  const contactButton = element("button", "contact-button", "聯絡賣家");
-  contactButton.type = "button";
-  contactButton.addEventListener("click", () => startConversation(good));
-  body.append(contactButton);
-  if (good.status === "available" && good.quantity > 0) {
-    const purchaseButton = element("button", "purchase-button", "立即購買");
-    purchaseButton.type = "button";
-    purchaseButton.addEventListener("click", () => startPurchase(good));
-    body.append(purchaseButton);
-  }
-  article.append(imageLink, body);
-  return article;
-}
-
-function render(data) {
-  renderIntent(data.intent, data.query);
-  const results = $("results");
-  results.replaceChildren();
-  if (!data.total) {
-    $("count").textContent = "";
-    showEmpty("🔍", "找不到符合的商品", ["免費", "除濕機", "課本", "檯燈"]);
-    return;
-  }
-  $("count").textContent =
-    `找到 ${data.total} 件商品` +
-    (data.results.length < data.total ? `（顯示前 ${data.results.length} 件）` : "");
-  data.results.forEach((good) => results.append(card(good)));
-}
-
-function showEmpty(icon, message, suggestions = []) {
-  const empty = $("empty");
-  empty.replaceChildren(element("div", "big", icon), element("p", "", message));
-  if (suggestions.length) {
-    empty.append(element("p", "", "試試看："));
-    suggestions.forEach((suggestion) => {
-      const button = element("button", "", suggestion);
-      button.type = "button";
-      button.onclick = () => runText(suggestion);
-      empty.append(button);
-    });
-  }
-  empty.hidden = false;
-}
-
-function runText(text) {
-  clearImage(false);
-  $("q").value = text;
-  search();
-}
-
-function clearImage(rerun = true) {
-  if (!state.image) return;
-  state.image = null;
-  $("imgChip").hidden = true;
-  URL.revokeObjectURL($("imgThumb").src);
-  if (rerun) search();
-}
-
-$("searchForm").addEventListener("submit", (event) => {
-  event.preventDefault();
-  search();
-});
-$("examples").addEventListener("click", (event) => {
-  if (event.target instanceof HTMLButtonElement) {
-    runText(event.target.textContent);
-  }
-});
-$("sort").addEventListener("change", search);
-$("maxPrice").addEventListener("change", search);
-$("location").addEventListener("change", () => {
-  store.set("sd_location", $("location").value);
-  search();
-});
-$("filters").addEventListener("click", (event) => {
-  const button = event.target.closest(".chip");
-  if (!button) return;
-  const badge = button.dataset.badge;
-  if (state.badges.has(badge)) state.badges.delete(badge);
-  else state.badges.add(badge);
-  syncChips();
-  search();
-});
-$("apiUrl").addEventListener("change", () => {
-  store.set("marketplace_api_url", getApiUrl());
-  init();
-  loadCurrentUser();
-});
-$("accountToggle").addEventListener("click", () => {
-  const menu = $("accountDropdown");
-  menu.hidden = !menu.hidden;
-  $("accountToggle").setAttribute(
-    "aria-expanded",
-    String(!menu.hidden),
-  );
-});
-$("accountArea").addEventListener("keydown", (event) => {
-  if (event.key === "Escape") {
-    $("accountDropdown").hidden = true;
-    $("accountToggle").setAttribute("aria-expanded", "false");
-    $("accountToggle").focus();
-  }
-});
-document.addEventListener("click", (event) => {
-  if (!$("accountArea").contains(event.target)) {
-    $("accountDropdown").hidden = true;
-    $("accountToggle").setAttribute("aria-expanded", "false");
-  }
-});
-$("chooseAvatarButton").addEventListener("click", () => $("avatarInput").click());
-$("avatarInput").addEventListener("change", (event) => {
-  const [file] = event.target.files;
-  event.target.value = "";
-  if (file) uploadAvatar(file);
-});
-$("logoutButton").addEventListener("click", () => endSession("已登出。"));
-$("aiConsent").addEventListener("change", () => {
-  syncAiControls();
-  if (!$("aiConsent").checked) clearImage(false);
-  search();
-});
-
-$("camBtn").addEventListener("click", () => $("imgInput").click());
-$("imgInput").addEventListener("change", (event) => {
-  const [file] = event.target.files;
-  event.target.value = "";
-  if (!file) return;
-  if (file.size > 8 * 1024 * 1024) {
-    toast("圖片太大（上限 8MB）");
-    return;
-  }
-  if (!["image/jpeg", "image/png", "image/webp", "image/gif"].includes(file.type)) {
-    toast("只能上傳 JPG、PNG、WebP 或 GIF 圖片");
-    return;
-  }
-  if (state.image) URL.revokeObjectURL($("imgThumb").src);
-  state.image = file;
-  $("imgThumb").src = URL.createObjectURL(file);
-  $("imgChip").hidden = false;
-  search();
-});
-$("imgClear").addEventListener("click", () => clearImage(true));
-
-const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-if (SpeechRecognition) {
-  const button = $("micBtn");
-  button.hidden = false;
-  let recognition = null;
-  button.addEventListener("click", () => {
-    if (recognition) {
-      recognition.stop();
-      return;
-    }
-    recognition = new SpeechRecognition();
-    recognition.lang = "zh-TW";
-    recognition.interimResults = false;
-    recognition.onresult = (event) => {
-      $("q").value = [...event.results]
-        .map((result) => result[0].transcript)
-        .join("");
-      runText($("q").value);
-    };
-    recognition.onerror = () => toast("無法使用麥克風，請確認權限");
-    recognition.onend = () => {
-      recognition = null;
-      button.classList.remove("recording");
-    };
-    recognition.start();
-    button.classList.add("recording");
   });
 }
 
-function syncAiControls() {
-  $("camBtn").hidden = !state.aiEnabled || !$("aiConsent").checked;
+bindNonNegativeInput(elements.minPrice);
+bindNonNegativeInput(elements.maxPrice);
+bindNonNegativeInput(document.querySelector('#publish-form input[name="price"]'));
+bindNonNegativeInput(document.querySelector('#publish-form input[name="quantity"]'));
+
+/* --- 頭像收合選單與頁面切換 --- */
+function closeAccountPopover() {
+  elements.accountPopover.classList.remove("is-open");
+  elements.avatarTrigger.setAttribute("aria-expanded", "false");
 }
 
-init();
-loadCurrentUser();
+function toggleAccountPopover() {
+  const willOpen = !elements.accountPopover.classList.contains("is-open");
+  elements.accountPopover.classList.toggle("is-open", willOpen);
+  elements.avatarTrigger.setAttribute("aria-expanded", String(willOpen));
+}
+
+function switchTab(tabName) {
+  state.activeTab = tabName;
+  document.querySelectorAll(".tab-content").forEach((section) => {
+    section.classList.toggle("active", section.id === tabName);
+  });
+  document.querySelectorAll(".account-menu-item[data-tab]").forEach((item) => {
+    item.classList.toggle("active", item.dataset.tab === tabName);
+  });
+  closeAccountPopover();
+
+  if (tabName === "favorites" && getToken()) {
+    loadFavorites();
+  } else if (tabName === "transactions" && getToken()) {
+    loadTransactions();
+  }
+}
+
+elements.avatarTrigger.addEventListener("click", (event) => {
+  event.stopPropagation();
+  toggleAccountPopover();
+});
+
+elements.brandHome.addEventListener("click", () => switchTab("goods"));
+
+document.querySelectorAll(".account-menu-item[data-tab]").forEach((item) => {
+  item.addEventListener("click", () => switchTab(item.dataset.tab));
+});
+
+document.querySelectorAll("[data-back-home]").forEach((btn) => {
+  btn.addEventListener("click", () => switchTab("goods"));
+});
+
+/* --- 自訂綠色互動文字排序下拉選單 --- */
+function closeSortMenu() {
+  elements.sortDropdown.classList.remove("is-open");
+  elements.sortTrigger.setAttribute("aria-expanded", "false");
+}
+
+elements.sortTrigger.addEventListener("click", (event) => {
+  event.stopPropagation();
+  const willOpen = !elements.sortDropdown.classList.contains("is-open");
+  elements.sortDropdown.classList.toggle("is-open", willOpen);
+  elements.sortTrigger.setAttribute("aria-expanded", String(willOpen));
+});
+
+document.querySelectorAll(".sort-option").forEach((option) => {
+  option.addEventListener("click", () => {
+    const value = option.dataset.value;
+    elements.sortInput.value = value;
+    elements.sortLabel.textContent = option.textContent.trim();
+    document.querySelectorAll(".sort-option").forEach((item) => {
+      const selected = item === option;
+      item.classList.toggle("is-selected", selected);
+      item.setAttribute("aria-selected", String(selected));
+    });
+    closeSortMenu();
+    state.page = 1;
+    loadGoods();
+  });
+});
+
+document.addEventListener("click", (event) => {
+  if (!elements.accountPopover.contains(event.target) && !elements.avatarTrigger.contains(event.target)) {
+    closeAccountPopover();
+  }
+  if (!elements.sortDropdown.contains(event.target)) {
+    closeSortMenu();
+  }
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    closeAccountPopover();
+    closeSortMenu();
+  }
+});
+
+/* --- 骨架屏與商品卡片渲染 --- */
+function renderSkeletons(container, count = 6) {
+  container.replaceChildren();
+  for (let i = 0; i < count; i += 1) {
+    const skel = document.createElement("div");
+    skel.className = "skeleton-card";
+    skel.innerHTML = `
+      <div class="skeleton skeleton-media"></div>
+      <div class="skeleton-body">
+        <div class="skeleton skeleton-line title"></div>
+        <div class="skeleton skeleton-line price"></div>
+        <div class="skeleton skeleton-line short"></div>
+        <div class="skeleton skeleton-btn"></div>
+      </div>
+    `;
+    container.append(skel);
+  }
+}
+
+function updateScrollSentinel(mode) {
+  if (!elements.scrollSentinel) return;
+  if (mode === "loading") {
+    elements.scrollSentinel.innerHTML = `
+      <div class="feed-status">
+        <span class="loading-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+        <span>載入更多商品中…</span>
+      </div>
+    `;
+  } else if (mode === "end" && state.loadedCount > 0) {
+    elements.scrollSentinel.innerHTML = `<div class="feed-end">已經滑到底了 · 共顯示 ${state.loadedCount} 件推薦商品</div>`;
+  } else {
+    elements.scrollSentinel.replaceChildren();
+  }
+}
+
+function renderGoods(container, goods, allowFavoriteActions = true, append = false) {
+  if (!append) {
+    container.replaceChildren();
+  }
+
+  if (!append && !goods.length) {
+    const empty = document.createElement("p");
+    empty.className = "empty-state";
+    empty.textContent = "目前沒有符合條件的商品";
+    container.append(empty);
+    return;
+  }
+
+  for (const good of goods) {
+    const card = document.createElement("article");
+    card.className = "good-card";
+
+    if (good.image_urls && good.image_urls.length) {
+      const image = document.createElement("img");
+      image.src = good.image_urls[0];
+      image.alt = good.name;
+      image.loading = "lazy";
+      card.append(image);
+    } else {
+      const placeholder = document.createElement("div");
+      placeholder.className = "placeholder";
+      placeholder.textContent = "無商品圖片";
+      card.append(placeholder);
+    }
+
+    const body = document.createElement("div");
+    body.className = "good-card-body";
+    body.innerHTML = `
+      <h3></h3>
+      <p class="price"></p>
+      <p></p>
+      <p></p>
+    `;
+    body.querySelector("h3").textContent = good.name;
+    body.querySelector(".price").textContent = `NT$ ${Number(good.price).toLocaleString()}`;
+    body.children[2].textContent = `地點：${good.location}`;
+    body.children[3].textContent = `庫存：${good.quantity}`;
+
+    if (allowFavoriteActions) {
+      const actions = document.createElement("div");
+      actions.className = "good-card-actions";
+      const favoriteButton = document.createElement("button");
+      favoriteButton.type = "button";
+      favoriteButton.className = "favorite-btn";
+      favoriteButton.textContent = "收藏";
+      favoriteButton.addEventListener("click", () => addFavorite(good.id, favoriteButton));
+      actions.append(favoriteButton);
+      body.append(actions);
+    }
+
+    card.append(body);
+    container.append(card);
+  }
+}
+
+async function loadGoods({ reset = true } = {}) {
+  if (state.isLoading) return;
+  if (!reset && !state.hasNext) return;
+
+  const minPriceRaw = elements.minPrice.value;
+  const maxPriceRaw = elements.maxPrice.value;
+  if (minPriceRaw !== "" && Number(minPriceRaw) < 0) {
+    elements.minPrice.value = "0";
+  }
+  if (maxPriceRaw !== "" && Number(maxPriceRaw) < 0) {
+    elements.maxPrice.value = "0";
+  }
+  if (minPriceRaw !== "" && maxPriceRaw !== "" && Number(minPriceRaw) > Number(maxPriceRaw)) {
+    showToast("最低價格不可大於最高價格", true);
+    return;
+  }
+
+  if (reset) {
+    state.page = 1;
+    state.loadedCount = 0;
+    state.hasNext = false;
+  } else {
+    state.page += 1;
+  }
+
+  const params = new URLSearchParams({
+    page: String(state.page),
+    page_size: String(state.pageSize),
+  });
+
+  const search = document.querySelector("#search").value.trim();
+  const location = document.querySelector("#location").value.trim();
+  const sort = elements.sortInput.value;
+
+  if (search) params.set("q", search);
+  if (location) params.set("location", location);
+  if (elements.minPrice.value !== "") params.set("min_price", elements.minPrice.value);
+  if (elements.maxPrice.value !== "") params.set("max_price", elements.maxPrice.value);
+  if (state.tag) params.set("tag", state.tag);
+  params.set("sort_by", sort);
+
+  state.isLoading = true;
+  const searchBtn = document.querySelector("#load-goods");
+  if (reset) {
+    searchBtn.classList.add("is-loading");
+    setLoadingBar(true);
+    renderSkeletons(elements.goodsGrid, 6);
+    updateScrollSentinel("idle");
+  } else {
+    updateScrollSentinel("loading");
+  }
+
+  try {
+    const payload = await apiRequest(`/goods?${params}`);
+    const items = payload.items || [];
+    state.hasNext = Boolean(payload.has_next);
+    state.loadedCount += items.length;
+    renderGoods(elements.goodsGrid, items, true, !reset);
+    updateScrollSentinel(state.hasNext ? "idle" : "end");
+  } catch (error) {
+    if (reset) {
+      elements.goodsGrid.replaceChildren();
+    } else {
+      state.page = Math.max(1, state.page - 1);
+    }
+    updateScrollSentinel("idle");
+    showToast(error.message, true);
+  } finally {
+    state.isLoading = false;
+    searchBtn.classList.remove("is-loading");
+    setLoadingBar(false);
+  }
+}
+
+async function addFavorite(goodId, button) {
+  if (!getToken()) {
+    showToast("請先點擊右上角登入後再收藏商品", true);
+    switchTab("account");
+    return;
+  }
+
+  button.classList.add("is-loading");
+  try {
+    await apiRequest(`/favorites/${goodId}`, { method: "POST" });
+    button.classList.add("is-favorited");
+    button.textContent = "已收藏 ✓";
+    showToast("已加入收藏");
+  } catch (error) {
+    showToast(error.message, true);
+  } finally {
+    button.classList.remove("is-loading");
+  }
+}
+
+async function loadFavorites() {
+  if (!getToken()) {
+    elements.favoritesGrid.innerHTML = '<p class="empty-state">請先登入後查看收藏紀錄</p>';
+    return;
+  }
+
+  setLoadingBar(true);
+  renderSkeletons(elements.favoritesGrid, 3);
+  try {
+    const payload = await apiRequest("/favorites?page=1&page_size=50");
+    renderGoods(elements.favoritesGrid, payload.items, false);
+  } catch (error) {
+    showToast(error.message, true);
+  } finally {
+    setLoadingBar(false);
+  }
+}
+
+async function loadTransactions() {
+  if (!getToken()) {
+    elements.transactionsList.innerHTML = '<p class="empty-state">請先登入後查看交易管理</p>';
+    return;
+  }
+
+  setLoadingBar(true);
+  try {
+    const payload = await apiRequest("/transactions");
+    const items = payload.items || payload || [];
+    elements.transactionsList.replaceChildren();
+    if (!items.length) {
+      elements.transactionsList.innerHTML = '<p class="empty-state">目前尚無交易紀錄</p>';
+      return;
+    }
+    for (const tx of items) {
+      const card = document.createElement("article");
+      card.className = "transaction-card";
+      card.innerHTML = `
+        <div>
+          <div class="tx-header">
+            <h3 class="tx-title"></h3>
+            <span class="tx-status"></span>
+          </div>
+          <div class="tx-meta">
+            <span class="tx-amount"></span>
+            <span class="tx-qty"></span>
+          </div>
+        </div>
+      `;
+      card.querySelector(".tx-title").textContent = `商品 #${tx.good_id}`;
+      const statusBadge = card.querySelector(".tx-status");
+      statusBadge.classList.add(tx.status || "pending");
+      statusBadge.textContent = tx.status === "completed" ? "已完成" : tx.status === "cancelled" ? "已取消" : "待處理";
+      card.querySelector(".tx-amount").textContent = `單價 NT$ ${Number(tx.price).toLocaleString()}`;
+      card.querySelector(".tx-qty").textContent = `數量：${tx.quantity || 1}`;
+      elements.transactionsList.append(card);
+    }
+  } catch (error) {
+    showToast(error.message, true);
+  } finally {
+    setLoadingBar(false);
+  }
+}
+
+/* --- 事件綁定 --- */
+document.querySelector("#search-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  state.page = 1;
+  loadGoods();
+});
+
+document.querySelectorAll(".tag-filter-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".tag-filter-btn").forEach((item) => item.classList.remove("active"));
+    btn.classList.add("active");
+    state.tag = btn.dataset.tag || "";
+    state.page = 1;
+    loadGoods();
+  });
+});
+
+/* --- 無限捲動偵測：捲動接近底部自動載入下一批商品 --- */
+if (elements.scrollSentinel && "IntersectionObserver" in window) {
+  const infiniteObserver = new IntersectionObserver(
+    (entries) => {
+      const entry = entries[0];
+      if (entry && entry.isIntersecting && state.activeTab === "goods" && state.hasNext && !state.isLoading) {
+        loadGoods({ reset: false });
+      }
+    },
+    { rootMargin: "220px 0px" }
+  );
+  infiniteObserver.observe(elements.scrollSentinel);
+}
+
+document.querySelector("#load-favorites").addEventListener("click", loadFavorites);
+document.querySelector("#load-transactions").addEventListener("click", loadTransactions);
+
+document.querySelector("#register-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const submitBtn = event.currentTarget.querySelector('button[type="submit"]');
+  const data = Object.fromEntries(new FormData(event.currentTarget));
+  submitBtn.classList.add("is-loading");
+  try {
+    await apiRequest("/users/register", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+    document.querySelector("#login-form").elements.namedItem("identifier").value = data.username;
+    document.querySelector("#login-form").elements.namedItem("password").value = data.password;
+    showToast("註冊成功，現在可以登入");
+  } catch (error) {
+    showToast(error.message, true);
+  } finally {
+    submitBtn.classList.remove("is-loading");
+  }
+});
+
+document.querySelector("#login-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const submitBtn = event.currentTarget.querySelector('button[type="submit"]');
+  const data = Object.fromEntries(new FormData(event.currentTarget));
+  submitBtn.classList.add("is-loading");
+  try {
+    const payload = await apiRequest("/auth/login", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+    setSession(payload.access_token, payload.user_id, data.identifier);
+    showToast("登入成功");
+    switchTab("goods");
+  } catch (error) {
+    showToast(error.message, true);
+  } finally {
+    submitBtn.classList.remove("is-loading");
+  }
+});
+
+function handleLogout() {
+  setSession(null, null, "");
+  closeAccountPopover();
+  showToast("已登出");
+}
+
+document.querySelector("#logout").addEventListener("click", handleLogout);
+document.querySelector("#menu-logout").addEventListener("click", handleLogout);
+
+document.querySelector("#publish-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!getToken()) {
+    showToast("請先登入後再刊登商品", true);
+    switchTab("account");
+    return;
+  }
+
+  const form = event.currentTarget;
+  const submitBtn = form.querySelector('button[type="submit"]');
+  const data = Object.fromEntries(new FormData(form));
+  data.price = Number(data.price);
+  data.quantity = Number(data.quantity);
+  if (data.price <= 0 || data.quantity < 1) {
+    showToast("價格與數量必須大於 0", true);
+    return;
+  }
+  if (!data.description) delete data.description;
+
+  submitBtn.classList.add("is-loading");
+  try {
+    const payload = await apiRequest("/goods", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+    form.reset();
+    state.page = 1;
+    switchTab("goods");
+    await loadGoods();
+    showToast(`商品刊登成功（編號：${payload.id}）`);
+  } catch (error) {
+    showToast(error.message, true);
+  } finally {
+    submitBtn.classList.remove("is-loading");
+  }
+});
+
+updateSessionState();
+loadGoods();

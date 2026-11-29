@@ -1,0 +1,124 @@
+/* ==========================================================================
+   Page: 交易紀錄與狀態管理 (Transactions)
+   對應：GET/POST /transactions、/complete、/cancel
+   ========================================================================== */
+
+.transactions-list {
+  display: grid;
+  gap: 14px;
+}
+
+.transaction-card {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 12px 18px;
+  align-items: center;
+  padding: 18px 20px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-xs);
+  animation: cardReveal var(--duration-base) var(--ease-standard) both;
+  transition:
+    transform var(--duration-base) var(--ease-standard),
+    border-color var(--duration-base) var(--ease-standard),
+    box-shadow var(--duration-base) var(--ease-standard);
+}
+
+.transaction-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--color-green-200);
+  box-shadow: var(--shadow-sm);
+}
+
+.tx-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.tx-title {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+
+/* 交易狀態標籤：pending / completed / cancelled */
+.tx-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-xs);
+  font-weight: 700;
+}
+
+.tx-status::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.tx-status.pending {
+  border: 1px solid rgba(179, 120, 32, 0.28);
+  background: var(--color-warning-bg);
+  color: var(--color-warning);
+}
+
+.tx-status.completed {
+  border: 1px solid var(--color-green-200);
+  background: var(--color-success-bg);
+  color: var(--color-success);
+}
+
+.tx-status.cancelled {
+  border: 1px solid rgba(184, 66, 59, 0.26);
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+}
+
+.tx-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.tx-amount {
+  color: var(--accent-primary);
+  font-weight: 800;
+}
+
+.tx-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tx-actions button {
+  min-height: 38px;
+  padding: 8px 14px;
+  font-size: var(--text-sm);
+}
+
+@media (max-width: 680px) {
+  .transaction-card {
+    grid-template-columns: 1fr;
+  }
+
+  .tx-actions {
+    width: 100%;
+  }
+
+  .tx-actions button {
+    flex: 1;
+  }
+}
