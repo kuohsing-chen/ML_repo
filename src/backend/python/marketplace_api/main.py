@@ -143,8 +143,9 @@ class ListingDraft(BaseModel):
     condition_note: str
     description: str
     asking_price: int | None
-    suggested_price: int
-    price_estimate: PriceEstimate
+    # 價目表沒有該類別時，price_estimate 為 null；賣家也沒開價時 suggested_price 為 null。
+    suggested_price: int | None
+    price_estimate: PriceEstimate | None
     tags: list[str]
     follow_up_questions: list[str]
     source: Literal["ai", "rules"]

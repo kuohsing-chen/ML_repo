@@ -88,6 +88,21 @@ class SellerApiTests(unittest.TestCase):
         acquire.assert_called_once_with(7)
         call.assert_not_called()
 
+    def test_draft_without_reference_price_returns_null_price(self) -> None:
+        with (
+            patch.dict(os.environ, {"AUTH_TOKEN_SECRET": SECRET}),
+            patch.object(main, "_query_database", return_value=[{"id": 7}]),
+        ):
+            response = self.client.post(
+                "/seller/draft",
+                headers=self.auth(),
+                data={"text": "貓耳公仔一個", "use_ai": "false"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.json()["suggested_price"])
+        self.assertIsNone(response.json()["price_estimate"])
+
     def test_draft_reports_ai_failure(self) -> None:
         env = {"AUTH_TOKEN_SECRET": SECRET, "OPENAI_API_KEY": "test-key"}
         with (

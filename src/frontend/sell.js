@@ -349,23 +349,33 @@ function fillIfEmpty(name, value) {
   field.value = value;
 }
 
+// 上一次草稿自動填入的售價；下一件商品沒有建議價時要清掉，避免沿用。
+let draftedPrice = "";
+
 function applyDraft(draft) {
   fillIfEmpty("name", draft.name);
   fillIfEmpty("description", draft.description);
+  const priceField = form.elements.price;
   const price = draft.asking_price ?? draft.suggested_price;
-  if (price !== null && price !== undefined) form.elements.price.value = price;
+  if (price !== null && price !== undefined) {
+    priceField.value = price;
+    draftedPrice = priceField.value;
+  } else if (priceField.value === draftedPrice) {
+    priceField.value = "";
+  }
   setTags(draft.tags || []);
 
   const estimate = draft.price_estimate;
   const priceNode = $("draftPrice");
-  if (estimate) {
-    priceNode.textContent =
-      `💰 估算建議售價 NT$${estimate.low}–${estimate.high}` +
+  const ownPrice =
+    draft.asking_price !== null && draft.asking_price !== undefined
+      ? `你填的價格是 NT$${draft.asking_price}。`
+      : "";
+  priceNode.textContent = estimate
+    ? `💰 估算建議售價 NT$${estimate.low}–${estimate.high}` +
       `（以參考新品價 NT$${estimate.reference_new_price}、使用年數與狀況推估，僅供參考）。` +
-      (draft.asking_price !== null && draft.asking_price !== undefined
-        ? `你填的價格是 NT$${draft.asking_price}。`
-        : "");
-  }
+      ownPrice
+    : `💰 這類商品沒有參考價，${ownPrice || "請自行定價。"}`;
   const questions = $("draftQuestions");
   questions.replaceChildren();
   if (draft.follow_up_questions?.length) {
@@ -379,7 +389,9 @@ function applyDraft(draft) {
       list.append(item);
     }
     const hint = document.createElement("small");
-    hint.textContent = "把答案補進上方描述後再按一次「AI 幫我填寫」，估價會更準。";
+    hint.textContent =
+      "把答案補進上方描述後再按一次「AI 幫我填寫」，" +
+      (estimate ? "估價會更準。" : "內容會更完整。");
     questions.append(title, list, hint);
     questions.hidden = false;
   } else {
