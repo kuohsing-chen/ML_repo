@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>賣家中心 · SmartDorm</title>
+    <link rel="stylesheet" href="styles.css">
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="wrap">
+        <strong class="brand">SmartDorm</strong>
+        <span class="topbar-title">賣家中心</span>
+        <a class="topbar-action" href="sell.html">上架</a>
+        <a class="topbar-action" href="index.html">回搜尋</a>
+      </div>
+    </header>
+
+    <main class="wrap">
+      <details class="api-settings">
+        <summary>API 連線設定</summary>
+        <label for="apiUrl">FastAPI 服務網址</label>
+        <input id="apiUrl" type="url" autocomplete="url">
+        <p>與其他前端頁面共用此瀏覽器的 API 設定。</p>
+      </details>
+
+      <p id="loginRequired" class="form-message error" hidden>
+        此頁面需要登入；請先<a href="login.html">登入</a>，登入後會返回此頁面。
+      </p>
+
+      <section class="impact" id="impact" aria-label="空間釋放成果" hidden>
+        <div><b id="impactItems">0</b><span>已成功循環件數</span></div>
+        <div><b id="impactOrders">0</b><span>完成交易筆數</span></div>
+        <div><b id="impactCo2">0</b><span>估算減碳 kg</span></div>
+        <p id="impactNote" class="impact-note"></p>
+      </section>
+
+      <div class="seller-toolbar">
+        <h1>我的商品</h1>
+        <div class="seller-filter" role="group" aria-label="狀態篩選">
+          <button type="button" class="chip on" data-filter="all">全部</button>
+          <button type="button" class="chip" data-filter="available">上架中</button>
+          <button type="button" class="chip" data-filter="removed">已下架</button>
+          <button type="button" class="chip" data-filter="sold">已售出</button>
+        </div>
+      </div>
+
+      <p id="sellerMessage" class="form-message" role="status" aria-live="polite" hidden></p>
+      <p id="sellerCount" class="count" aria-live="polite"></p>
+      <div id="sellerList" class="results"></div>
+      <div id="sellerEmpty" class="empty" hidden></div>
+    </main>
+    <script src="seller.js"></script>
+  </body>
+</html>

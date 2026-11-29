@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>刊登商品 · SmartDorm</title>
+    <link rel="stylesheet" href="styles.css">
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="wrap">
+        <strong class="brand">SmartDorm</strong>
+        <span class="topbar-title">賣家刊登</span>
+        <a class="topbar-action" href="seller.html">賣家中心</a>
+        <a class="topbar-action" href="index.html">回搜尋</a>
+      </div>
+    </header>
+
+    <main class="wrap register-main">
+      <details class="api-settings">
+        <summary>API 連線設定</summary>
+        <label for="apiUrl">FastAPI 服務網址</label>
+        <input id="apiUrl" type="url" autocomplete="url">
+        <p>與其他前端頁面共用此瀏覽器的 API 設定。</p>
+      </details>
+
+      <section class="registration-card" id="aiCard">
+        <h2>📸 拍－說－上架</h2>
+        <p class="registration-intro">拍一張照片、說一句話（例如「用了兩年的國際牌除濕機，500 元出售」），AI 會幫你填好下方的刊登表單，你確認後再送出。</p>
+        <div class="registration-fields">
+          <label class="form-field form-field-wide">
+            <span>商品照片</span>
+            <input id="draftImage" type="file" accept="image/jpeg,image/png,image/webp,image/gif" capture="environment">
+          </label>
+          <label class="form-field form-field-wide">
+            <span>簡單描述（可用語音輸入）</span>
+            <textarea id="draftText" rows="2" maxlength="500" placeholder="例如：用了兩年的國際牌除濕機，500 元出售"></textarea>
+          </label>
+        </div>
+        <div class="seller-actions">
+          <button id="draftMic" class="seller-secondary" type="button" hidden>🎤 語音輸入</button>
+          <button id="draftButton" class="register-button" type="button">AI 幫我填寫</button>
+        </div>
+        <label class="ai-consent" id="draftConsentRow" hidden>
+          <input id="draftConsent" type="checkbox">
+          <span>我同意將照片與文字送到已設定的 AI 服務辨識（未勾選時只用規則式文字分析，照片不會送出）</span>
+        </label>
+        <p id="draftMessage" class="form-message" role="status" aria-live="polite" hidden></p>
+        <div id="draftResult" class="draft-result" hidden>
+          <p id="draftPrice" class="draft-price"></p>
+          <div id="draftQuestions" class="draft-questions" hidden></div>
+        </div>
+      </section>
+
+      <section class="registration-card">
+        <h1>刊登二手商品</h1>
+        <p class="registration-intro">填寫商品資訊，商品會刊登在目前登入的賣家帳號下。</p>
+        <p id="loginRequired" class="form-message error" hidden>
+          此操作需要登入；請先<a href="login.html">登入</a>，登入後會返回此頁面。
+        </p>
+
+        <form id="sellForm">
+          <div class="registration-fields">
+            <label class="form-field form-field-wide">
+              <span>商品名稱</span>
+              <input name="name" type="text" maxlength="100" required>
+            </label>
+
+            <label class="form-field form-field-wide">
+              <span>商品描述</span>
+              <textarea name="description" rows="4" maxlength="5000" placeholder="商品狀況、面交方式等"></textarea>
+            </label>
+
+            <label class="form-field">
+              <span>售價（元）</span>
+              <input name="price" type="number" min="0.01" max="99999999.99" step="0.01" inputmode="decimal" required>
+            </label>
+
+            <label class="form-field">
+              <span>數量</span>
+              <input name="quantity" type="number" min="1" max="2147483647" step="1" value="1" inputmode="numeric" required>
+            </label>
+
+            <label class="form-field form-field-wide">
+              <span>面交地點</span>
+              <input name="location" type="text" maxlength="100" list="dormList" placeholder="選擇宿舍，例如：男一舍" required>
+              <datalist id="dormList"></datalist>
+              <small>選擇宿舍棟別後，買家搜尋時可以依距離排序。</small>
+            </label>
+
+            <div class="form-field form-field-wide">
+              <span>亮點標籤</span>
+              <div id="tagPicker" class="tag-picker" role="group" aria-label="亮點標籤"></div>
+              <input id="tagsInput" name="tags" type="text" maxlength="600" placeholder="用逗號分隔，例如：宿舍退宿, 租屋必備">
+              <small>買家端的「甜甜價／急售／可立即取貨」快速篩選就是依這些標籤。</small>
+            </div>
+
+            <label class="form-field form-field-wide">
+              <span>商品圖片（選填）</span>
+              <input
+                name="image"
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/gif"
+                aria-describedby="imageHint"
+              >
+              <small id="imageHint">支援 JPG、PNG、WebP、GIF，檔案上限 8 MB；上傳後會公開顯示於商品頁面。</small>
+            </label>
+          </div>
+
+          <p id="sellMessage" class="form-message" role="status" aria-live="polite" hidden></p>
+          <button id="sellButton" class="register-button" type="submit">刊登商品</button>
+        </form>
+      </section>
+
+      <section class="registration-card">
+        <h2>更換既有商品圖片</h2>
+        <p class="registration-intro">只能更換自己刊登的商品圖片；商品 ID 4「我的奮鬥」已先填入。</p>
+        <form id="updateImageForm">
+          <div class="registration-fields">
+            <label class="form-field">
+              <span>商品 ID</span>
+              <input id="updateGoodId" name="good_id" type="number" min="1" value="4" required>
+            </label>
+
+            <label class="form-field form-field-wide">
+              <span>新的圖片網址</span>
+              <input
+                name="image_url"
+                type="url"
+                maxlength="255"
+                value="https://pub-da9bdc63809a483993f5eefb1f01f8ef.r2.dev/87610895_p0_master1200.jpg"
+                required
+              >
+            </label>
+          </div>
+          <p id="updateImageMessage" class="form-message" role="status" aria-live="polite" hidden></p>
+          <button id="updateImageButton" class="register-button" type="submit">更新商品圖片</button>
+        </form>
+      </section>
+    </main>
+    <script src="sell.js"></script>
+  </body>
+</html>
