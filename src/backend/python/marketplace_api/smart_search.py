@@ -525,7 +525,7 @@ def rank_goods(
         text_score = item["text"]
         created_at = good["created_at"]
         local_now = datetime.now(created_at.tzinfo) if created_at.tzinfo else now
-        age_days = max(0.0, (local_now - created_at).total_seconds() / 86400000)
+        age_days = max(0.0, (local_now - created_at).total_seconds() / 86400)
         distance = distance_info(location, str(good["location"]))
         condition_score, condition_label = _condition_info(good)
         p_score = price_score(Decimal(str(good["price"])))

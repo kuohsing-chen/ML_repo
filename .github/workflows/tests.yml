@@ -1,0 +1,30 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  unittest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          version: "0.13.10"
+
+      # --locked：uv.lock 與 pyproject.toml 不一致時直接失敗。
+      - name: Install dependencies
+        run: uv sync --locked
+
+      # 測試使用 mock，不需要 MySQL、R2 或任何密鑰。
+      - name: Run tests
+        env:
+          PYTHONPATH: src/backend/python
+        run: uv run --locked python -m unittest discover -s tests -v

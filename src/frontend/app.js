@@ -485,6 +485,40 @@ function renderIntent(intent, query) {
   }
 }
 
+const PART_LABEL = {
+  relevance: "相關度",
+  price: "價格",
+  distance: "距離",
+  condition: "商品狀況",
+  urgency: "急售／優惠",
+  freshness: "上架新鮮度",
+};
+
+// 推薦分數明細：讓使用者看到這個排名是怎麼算出來的。
+function scoreBreakdown(good) {
+  const details = element("details", "score-details");
+  details.append(element("summary", "", "查看推薦分數明細"));
+  const hasLocation = Boolean($("location").value);
+  const hasQuery = Boolean($("q").value.trim()) || Boolean(state.image);
+  for (const [key, label] of Object.entries(PART_LABEL)) {
+    if (key === "distance" && !hasLocation) continue;
+    if (key === "relevance" && !hasQuery) continue;
+    const value = Math.max(0, Math.min(1, Number(good.match.parts?.[key] ?? 0)));
+    const row = element("div", "part-row");
+    row.append(element("span", "part-label", label));
+    const track = element("div", "part-track");
+    const fill = element("div", "part-fill");
+    fill.style.width = `${Math.round(value * 100)}%`;
+    track.append(fill);
+    row.append(track, element("span", "part-value", `${Math.round(value * 100)}`));
+    details.append(row);
+  }
+  if (!hasLocation) {
+    details.append(element("p", "part-note", "選擇「我的宿舍」後，會加入距離分數。"));
+  }
+  return details;
+}
+
 function card(good) {
   const article = element("article", "card");
   const cover = element("div", "cover");
@@ -556,6 +590,7 @@ function card(good) {
     );
     body.append(why);
   }
+  if ($("sort").value === "smart") body.append(scoreBreakdown(good));
   const favoriteButton = element("button", "favorite-button", "♡ 收藏");
   favoriteButton.type = "button";
   favoriteButton.setAttribute("aria-label", `收藏商品：${good.name}`);

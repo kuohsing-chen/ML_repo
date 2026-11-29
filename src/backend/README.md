@@ -31,6 +31,10 @@
 | `POST` | `/goods` | 新增商品 |
 | `POST` | `/goods/with-image` | 上傳圖片至 R2 並新增商品（multipart） |
 | `PUT` | `/goods/{good_id}/image` | 商品賣家更換商品圖片網址 |
+| `POST` | `/seller/draft` | 拍－說－上架：依照片與文字產生上架草稿（不寫入資料庫；`use_ai=true` 才送出照片） |
+| `GET` | `/seller/goods` | 登入賣家自己的商品，附上架天數與降價建議 |
+| `PATCH` | `/seller/goods/{good_id}` | 調整售價、切換「急售」標籤、上架/下架、修改描述 |
+| `GET` | `/seller/impact` | 賣家已完成循環件數與估算減碳量 |
 | `GET` | `/favorites` | 查詢登入者收藏 |
 | `POST` | `/favorites/{good_id}` | 收藏商品 |
 | `DELETE` | `/favorites/{good_id}` | 取消收藏 |
@@ -57,6 +61,8 @@ Authorization: Bearer <access_token>
 `GET /users/me` 回傳目前登入者的 `id`、`username` 和 `avatar_url`。`PUT /users/me/avatar` 使用 multipart 欄位 `image` 上傳 JPG、PNG、WebP 或 GIF（最多 8 MB），圖片放在 R2 的 `avatars/` prefix，公開網址存入 `users.avatar_url`。若資料庫更新失敗，API 會嘗試刪除剛上傳的 R2 物件。
 
 啟用商品或頭像圖片上傳需在 FastAPI 環境變數設定 `R2_ACCOUNT_ID`、`R2_BUCKET_NAME`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY` 和公開網址 `R2_PUBLIC_BASE_URL`。R2 憑證只放在後端環境，不可放進瀏覽器或前端設定。
+
+`POST /goods` 與 `POST /goods/with-image` 可帶 `tags`（JSON 陣列；multipart 為逗號分隔字串）。標籤會寫入 `tags`／`goods_tags`，買家端的「甜甜價／急售／可立即取貨」篩選與智慧排序都依這些標籤。
 
 `GET /goods` 支援 `q`、`min_price`、`max_price`、`location`、`tag` 和 `sort_by`。排序值為 `newest`、`price_asc`、`price_desc`；分頁使用 `page` 和 `page_size`，每頁限 20、50 或 100 項。互動式 API 文件可在服務啟動後開啟 `/docs`。
 
@@ -98,6 +104,7 @@ cp .env.example .env.local
 mysql -h "$MYSQLHOST" -P "$MYSQLPORT" -u "$MYSQLUSER" -p "$MYSQLDATABASE" < Migration/00_init.sql
 mysql -h "$MYSQLHOST" -P "$MYSQLPORT" -u "$MYSQLUSER" -p "$MYSQLDATABASE" < Migration/02_transaction_quantity.sql
 mysql -h "$MYSQLHOST" -P "$MYSQLPORT" -u "$MYSQLUSER" -p "$MYSQLDATABASE" < Migration/03_user_avatar.sql
+mysql -h "$MYSQLHOST" -P "$MYSQLPORT" -u "$MYSQLUSER" -p "$MYSQLDATABASE" < Migration/05_price_updated_at.sql
 ```
 
 `00_init.sql` 會建立並使用名為 `marketplace` 的資料庫，因此部署環境的 `MYSQLDATABASE` 通常也應為 `marketplace`。只有確定資料表已建立在其他資料庫時才更改此值。上述命令適用於全新的資料庫；既有資料庫若已套用 migration 02，不要重跑 00 或 02，先確認 `users.avatar_url` 不存在，再只執行 migration 03。
@@ -107,6 +114,14 @@ Migration 03 為 `users` 加入 nullable `avatar_url`。無論新舊資料庫，
 ```bash
 mysql -h "$MYSQLHOST" -P "$MYSQLPORT" -u "$MYSQLUSER" -p "$MYSQLDATABASE" < Migration/03_user_avatar.sql
 ```
+
+Migration 05 為 `goods` 加入 nullable `price_updated_at`，賣家中心用它讓降價建議在調價後重新起算。新舊資料庫都只執行一次；**既有資料庫必須先執行這個 migration，再部署新版後端**，否則 `/seller/goods` 和調價會回傳 503。
+
+```bash
+mysql -h "$MYSQLHOST" -P "$MYSQLPORT" -u "$MYSQLUSER" -p "$MYSQLDATABASE" < Migration/05_price_updated_at.sql
+```
+
+`Migration/04_demo_goods.sql` 是選用的開發展示資料，不要在正式環境執行。
 
 啟動後端：
 

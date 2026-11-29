@@ -1,0 +1,152 @@
+import os
+import unittest
+from decimal import Decimal
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from marketplace_api import main
+
+SECRET = "test-secret-with-at-least-32-characters"
+
+
+class SellerApiTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.client = TestClient(main.app)
+
+    def auth(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {main._create_access_token(7)}"}
+
+    def test_cors_allows_patch_for_seller_updates(self) -> None:
+        response = self.client.options(
+            "/seller/goods/4",
+            headers={
+                "Origin": "http://localhost:5500",
+                "Access-Control-Request-Method": "PATCH",
+                "Access-Control-Request-Headers": "authorization,content-type",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("PATCH", response.headers["access-control-allow-methods"])
+
+    def test_draft_requires_login(self) -> None:
+        response = self.client.post("/seller/draft", data={"text": "檯燈 100元"})
+        self.assertEqual(response.status_code, 401)
+
+    def test_draft_uses_rules_without_ai(self) -> None:
+        with (
+            patch.dict(os.environ, {"AUTH_TOKEN_SECRET": SECRET}),
+            patch.object(main, "_query_database", return_value=[{"id": 7}]),
+        ):
+            response = self.client.post(
+                "/seller/draft",
+                headers=self.auth(),
+                data={"text": "用了兩年的國際牌除濕機，500 元出售", "use_ai": "false"},
+            )
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body["category"], "除濕機")
+        self.assertEqual(body["asking_price"], 500)
+        self.assertEqual(body["source"], "rules")
+
+    def test_draft_rejects_non_image_upload(self) -> None:
+        with (
+            patch.dict(os.environ, {"AUTH_TOKEN_SECRET": SECRET}),
+            patch.object(main, "_query_database", return_value=[{"id": 7}]),
+        ):
+            response = self.client.post(
+                "/seller/draft",
+                headers=self.auth(),
+                data={"text": "x"},
+                files={"image": ("a.txt", b"hello", "text/plain")},
+            )
+        self.assertEqual(response.status_code, 400)
+
+    def test_create_good_passes_cleaned_tags(self) -> None:
+        with (
+            patch.dict(os.environ, {"AUTH_TOKEN_SECRET": SECRET}),
+            patch.object(main, "_query_database", return_value=[{"id": 7}]),
+            patch.object(main, "_insert_good", return_value=21) as insert,
+        ):
+            response = self.client.post(
+                "/goods",
+                headers=self.auth(),
+                json={
+                    "name": "除濕機",
+                    "price": "500",
+                    "location": "男一舍",
+                    "tags": ["#甜甜價", "甜甜價", "急售"],
+                },
+            )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(insert.call_args.args[0].tags, ["甜甜價", "急售"])
+
+    def test_patch_requires_a_field_and_valid_status(self) -> None:
+        with (
+            patch.dict(os.environ, {"AUTH_TOKEN_SECRET": SECRET}),
+            patch.object(main, "_query_database", return_value=[{"id": 7}]),
+            patch.object(main, "_update_seller_good") as update,
+        ):
+            empty = self.client.patch("/seller/goods/4", headers=self.auth(), json={})
+            bad_status = self.client.patch(
+                "/seller/goods/4", headers=self.auth(), json={"status": "sold"}
+            )
+            bad_price = self.client.patch(
+                "/seller/goods/4", headers=self.auth(), json={"price": 0}
+            )
+        self.assertEqual(empty.status_code, 422)
+        self.assertEqual(bad_status.status_code, 422)
+        self.assertEqual(bad_price.status_code, 422)
+        update.assert_not_called()
+
+    def test_patch_uses_authenticated_seller(self) -> None:
+        with (
+            patch.dict(os.environ, {"AUTH_TOKEN_SECRET": SECRET}),
+            patch.object(main, "_query_database", return_value=[{"id": 7}]),
+            patch.object(main, "_update_seller_good") as update,
+        ):
+            response = self.client.patch(
+                "/seller/goods/4",
+                headers=self.auth(),
+                json={"price": "399", "urgent": True},
+            )
+        self.assertEqual(response.status_code, 200)
+        args = update.call_args.args
+        self.assertEqual((args[0], args[1]), (4, 7))
+        self.assertTrue(args[2].urgent)
+
+    def test_price_change_time_recorded_only_when_price_differs(self) -> None:
+        for new_price, expected in (("399", True), ("500.00", False)):
+            with (
+                patch.object(main, "_database_config", return_value={}),
+                patch.object(main.mysql.connector, "connect") as connect,
+            ):
+                cursor = connect.return_value.cursor.return_value
+                cursor.fetchone.return_value = {
+                    "seller_id": 7,
+                    "status": "available",
+                    "price": Decimal("500.00"),
+                }
+                main._update_seller_good(
+                    4, 7, main.SellerGoodUpdate(price=Decimal(new_price))
+                )
+            statement = cursor.execute.call_args_list[-1].args[0]
+            self.assertEqual("price_updated_at = NOW()" in statement, expected)
+            connect.return_value.commit.assert_called_once()
+
+    def test_impact_counts_completed_sales(self) -> None:
+        with (
+            patch.dict(os.environ, {"AUTH_TOKEN_SECRET": SECRET}),
+            patch.object(
+                main,
+                "_query_database",
+                side_effect=[[{"id": 7}], [{"orders": 2, "items": 3}]],
+            ),
+        ):
+            response = self.client.get("/seller/impact", headers=self.auth())
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["circulated_items"], 3)
+
+
+if __name__ == "__main__":
+    unittest.main()

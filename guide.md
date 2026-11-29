@@ -178,7 +178,7 @@ FastAPI 會把這個路由轉成一個 API。瀏覽器呼叫 `GET /health` 時�
 
 資料庫相關路由需要先建立 `Migration/00_init.sql` 的資料表。開啟 `/docs` 後也能直接測試每個路由。
 
-若資料庫已執行過初始 schema，交易功能還需要執行一次 `Migration/02_transaction_quantity.sql`，為 `transactions` 加上購買數量欄位。新資料庫則先執行 `00_init.sql`，再執行 `02_transaction_quantity.sql`。頭像功能透過 `Migration/03_user_avatar.sql` 新增 `users.avatar_url`；新資料庫在 `00_init.sql` 後執行，既有資料庫確認欄位不存在後執行一次。
+若資料庫已執行過初始 schema，交易功能還需要執行一次 `Migration/02_transaction_quantity.sql`，為 `transactions` 加上購買數量欄位。新資料庫則先執行 `00_init.sql`，再執行 `02_transaction_quantity.sql`。頭像功能透過 `Migration/03_user_avatar.sql` 新增 `users.avatar_url`；新資料庫在 `00_init.sql` 後執行，既有資料庫確認欄位不存在後執行一次。賣家降價建議需要 `Migration/05_price_updated_at.sql` 新增 `goods.price_updated_at`，執行一次即可；既有資料庫必須先執行，再部署新版後端。
 
 註冊資料會存入 `users`，密碼以 Argon2 雜湊後保存，不會存明文。登入成功後，回應會附上 60 分鐘有效的 Bearer token。設定本機或部署環境的 `AUTH_TOKEN_SECRET` 為至少 32 個字元的隨機值；可以用 `python -c "import secrets; print(secrets.token_hex(32))"` 產生，並且不要把正式密鑰提交到 Git。
 
