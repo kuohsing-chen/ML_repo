@@ -18,6 +18,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, HttpUrl, field_validator
 from pwdlib import PasswordHash, exceptions
 
+from . import seller_tools
 from .smart_search import (
     DORM_LIST,
     ai_available,
@@ -56,7 +57,7 @@ frontend_origins = [
 app.add_middleware(
     CORSMiddleware,
     allow_origins=frontend_origins,
-    allow_methods=["GET", "POST", "PUT", "DELETE"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["*"],
 )
 
@@ -89,6 +90,7 @@ class GoodCreate(BaseModel):
     quantity: int = Field(default=1, ge=1)
     location: str = Field(min_length=1, max_length=100)
     image_url: HttpUrl | None = None
+    tags: list[str] = Field(default_factory=list, max_length=30)
 
     @field_validator("image_url")
     @classmethod
@@ -96,6 +98,11 @@ class GoodCreate(BaseModel):
         if value is not None and len(str(value)) > 255:
             raise ValueError("Image URL must not exceed 255 characters.")
         return value
+
+    @field_validator("tags")
+    @classmethod
+    def clean_tags(cls, value: list[str]) -> list[str]:
+        return seller_tools.normalize_tags(value)
 
 
 class GoodImageUpdate(BaseModel):
@@ -107,6 +114,19 @@ class GoodImageUpdate(BaseModel):
         if len(str(value)) > 255:
             raise ValueError("Image URL must not exceed 255 characters.")
         return value
+
+
+class SellerGood(Good):
+    tags: list[str] = Field(default_factory=list)
+    days_listed: int = 0
+    markdown_suggestion: dict[str, object] | None = None
+
+
+class SellerGoodUpdate(BaseModel):
+    price: Decimal | None = Field(default=None, gt=0, max_digits=10, decimal_places=2)
+    status: str | None = Field(default=None, pattern=r"^(available|removed)$")
+    urgent: bool | None = None
+    description: str | None = Field(default=None, max_length=5000)
 
 
 class UserRegister(BaseModel):
@@ -393,6 +413,18 @@ def _verify_password(password: str, password_hash: str) -> bool:
         return False
 
 
+def _attach_tag(cursor, good_id: int, tag: str) -> None:
+    """在呼叫端的資料庫交易內建立標籤（若不存在）並綁定商品。"""
+    cursor.execute("INSERT IGNORE INTO tags (name) VALUES (%s)", (tag,))
+    cursor.execute(
+        """
+        INSERT IGNORE INTO goods_tags (good_id, tag_id)
+        SELECT %s, id FROM tags WHERE name = %s
+        """,
+        (good_id, tag),
+    )
+
+
 def _insert_good(
     good: GoodCreate,
     seller_id: int,
@@ -435,6 +467,8 @@ def _insert_good(
                 "INSERT INTO goods_images (good_id, image_url) VALUES (%s, %s)",
                 (good_id, image_to_store),
             )
+        for tag in good.tags:
+            _attach_tag(cursor, good_id, tag)
         connection.commit()
         return good_id
     except HTTPException:
@@ -1147,6 +1181,7 @@ def create_good_with_image(
     price: Decimal = Form(gt=0, max_digits=10, decimal_places=2),
     quantity: int = Form(default=1, ge=1),
     location: str = Form(min_length=1, max_length=100),
+    tags: str = Form(default="", max_length=600),
     image: UploadFile = File(...),
     seller_id: int = Depends(get_current_user_id),
 ) -> dict[str, int]:
@@ -1156,6 +1191,7 @@ def create_good_with_image(
         price=price,
         quantity=quantity,
         location=location,
+        tags=seller_tools.parse_tag_text(tags),
     )
     object_key, image_url, client, bucket_name = _upload_product_image(image)
     try:
@@ -1177,6 +1213,211 @@ def replace_good_image(
 ) -> dict[str, int]:
     _replace_good_image(good_id, seller_id, image.image_url)
     return {"id": good_id}
+
+
+# ---------------------------------------------------------------------------
+# 賣家功能：拍－說－上架草稿、我的商品、降價/急售/下架、永續成果
+# ---------------------------------------------------------------------------
+IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
+
+
+@app.post("/seller/draft")
+def seller_draft(
+    text: str = Form(default="", max_length=500),
+    use_ai: bool = Form(default=False),
+    image: UploadFile | None = File(default=None),
+    seller_id: int = Depends(get_current_user_id),
+) -> dict[str, object]:
+    """依照片與簡短描述產生上架草稿；不會寫入資料庫，賣家確認後才呼叫 POST /goods。"""
+    image_bytes = None
+    mime = None
+    if image is not None and image.filename:
+        if image.content_type not in IMAGE_TYPES:
+            raise HTTPException(
+                status_code=400, detail="只能上傳 JPG、PNG、WebP 或 GIF 圖片。"
+            )
+        image_bytes = image.file.read(MAX_IMAGE_BYTES + 1)
+        if len(image_bytes) > MAX_IMAGE_BYTES:
+            raise HTTPException(status_code=413, detail="圖片太大（上限 8MB）。")
+        mime = image.content_type
+    wants_ai = use_ai and seller_tools.ai_available()
+    draft = seller_tools.draft_listing(
+        text=text,
+        image=image_bytes if wants_ai else None,
+        mime=mime,
+        use_ai=wants_ai,
+    )
+    draft["ai_enabled"] = seller_tools.ai_available()
+    if use_ai and not wants_ai:
+        draft["note"] = "伺服器尚未設定 OPENAI_API_KEY，已改用規則式草稿。"
+    elif image_bytes and not use_ai:
+        draft["note"] = "未勾選 AI 同意，照片沒有送出辨識；僅依文字產生草稿。"
+    return draft
+
+
+def _tags_for_goods(good_ids: list[int]) -> dict[int, list[str]]:
+    tags_by_id: dict[int, list[str]] = {good_id: [] for good_id in good_ids}
+    if not good_ids:
+        return tags_by_id
+    placeholders = ", ".join(["%s"] * len(good_ids))
+    rows = _query_database(
+        f"""
+        SELECT gt.good_id, t.name
+        FROM goods_tags gt
+        JOIN tags t ON t.id = gt.tag_id
+        WHERE gt.good_id IN ({placeholders})
+        ORDER BY t.id
+        """,
+        tuple(good_ids),
+    )
+    for row in rows:
+        tags_by_id[int(row["good_id"])].append(str(row["name"]))
+    return tags_by_id
+
+
+@app.get("/seller/goods", response_model=list[SellerGood])
+def get_seller_goods(
+    seller_id: int = Depends(get_current_user_id),
+) -> list[SellerGood]:
+    """登入賣家自己的所有商品（含已下架、已售完），附降價建議。"""
+    rows = _query_database(
+        """
+        SELECT id, name, seller_id, description, price, quantity, location,
+               status, created_at,
+               TIMESTAMPDIFF(HOUR, created_at, NOW()) AS hours_listed
+        FROM goods
+        WHERE seller_id = %s
+        ORDER BY id DESC
+        LIMIT 200
+        """,
+        (seller_id,),
+    )
+    hours = {int(row["id"]): int(row["hours_listed"] or 0) for row in rows}
+    goods = _attach_image_urls(rows)
+    tags_by_id = _tags_for_goods([good.id for good in goods])
+    result = []
+    for good in goods:
+        item = SellerGood.model_validate(good.model_dump())
+        item.tags = tags_by_id[good.id]
+        item.days_listed = hours[good.id] // 24
+        if good.status == "available" and good.quantity > 0:
+            item.markdown_suggestion = seller_tools.suggest_markdown(
+                price=good.price,
+                days_listed=hours[good.id] / 24,
+                tags=item.tags,
+            )
+        result.append(item)
+    return result
+
+
+def _update_seller_good(
+    good_id: int, seller_id: int, update: SellerGoodUpdate
+) -> None:
+    connection = None
+    cursor = None
+    try:
+        connection = mysql.connector.connect(**_database_config())
+        cursor = connection.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT seller_id, status FROM goods WHERE id = %s FOR UPDATE",
+            (good_id,),
+        )
+        good = cursor.fetchone()
+        if good is None:
+            raise HTTPException(status_code=404, detail="Good not found.")
+        if good["seller_id"] != seller_id:
+            raise HTTPException(
+                status_code=403, detail="You can only update your own goods."
+            )
+        if good["status"] == "sold":
+            raise HTTPException(status_code=409, detail="已售出的商品不能修改。")
+        if update.status == "removed":
+            cursor.execute(
+                "SELECT COUNT(*) AS pending FROM transactions "
+                "WHERE goods_id = %s AND status = 'pending'",
+                (good_id,),
+            )
+            if int(cursor.fetchone()["pending"]) > 0:
+                raise HTTPException(
+                    status_code=409,
+                    detail="還有待處理的交易，請先完成或取消交易再下架。",
+                )
+        assignments = []
+        params: list[object] = []
+        if update.price is not None:
+            assignments.append("price = %s")
+            params.append(update.price)
+        if update.status is not None:
+            assignments.append("status = %s")
+            params.append(update.status)
+        if update.description is not None:
+            assignments.append("description = %s")
+            params.append(update.description)
+        if assignments:
+            cursor.execute(
+                f"UPDATE goods SET {', '.join(assignments)} WHERE id = %s",
+                (*params, good_id),
+            )
+        if update.urgent is True:
+            _attach_tag(cursor, good_id, seller_tools.TAG_URGENT)
+        elif update.urgent is False:
+            cursor.execute(
+                """
+                DELETE gt FROM goods_tags gt
+                JOIN tags t ON t.id = gt.tag_id
+                WHERE gt.good_id = %s AND t.name = %s
+                """,
+                (good_id, seller_tools.TAG_URGENT),
+            )
+        connection.commit()
+    except HTTPException:
+        if connection is not None:
+            connection.rollback()
+        raise
+    except mysql.connector.Error as error:
+        if connection is not None:
+            connection.rollback()
+        logger.exception("MySQL seller good update failed")
+        raise HTTPException(
+            status_code=503, detail="Unable to update the good."
+        ) from error
+    finally:
+        try:
+            if cursor is not None:
+                cursor.close()
+        finally:
+            if connection is not None:
+                connection.close()
+
+
+@app.patch("/seller/goods/{good_id}")
+def update_seller_good(
+    good_id: int,
+    update: SellerGoodUpdate,
+    seller_id: int = Depends(get_current_user_id),
+) -> dict[str, int]:
+    """賣家調整售價、切換急售標籤、上架/下架或修改描述。"""
+    if not update.model_fields_set:
+        raise HTTPException(status_code=422, detail="沒有要更新的欄位。")
+    _update_seller_good(good_id, seller_id, update)
+    return {"id": good_id}
+
+
+@app.get("/seller/impact")
+def get_seller_impact(
+    seller_id: int = Depends(get_current_user_id),
+) -> dict[str, object]:
+    """賣家成功循環的件數與估算減碳量（空間釋放指數的基礎資料）。"""
+    rows = _query_database(
+        """
+        SELECT COUNT(*) AS orders, COALESCE(SUM(quantity), 0) AS items
+        FROM transactions
+        WHERE seller_id = %s AND status = 'completed'
+        """,
+        (seller_id,),
+    )
+    row = rows[0] if rows else {"orders": 0, "items": 0}
+    return seller_tools.impact_summary(int(row["items"]), int(row["orders"]))
 
 
 def _create_conversation(

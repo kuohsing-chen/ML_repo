@@ -121,6 +121,7 @@ async function submitGood(event) {
     quantity: Number(formData.get("quantity")),
     location: formData.get("location").trim(),
   };
+  const tags = parseTags($("tagsInput").value);
   const image = formData.get("image");
   if (image.size > 8 * 1024 * 1024) {
     setMessage("圖片太大，請選擇 8 MB 以下的檔案。", "error");
@@ -139,6 +140,7 @@ async function submitGood(event) {
       for (const [key, value] of Object.entries(payload)) {
         if (value !== null) uploadData.append(key, String(value));
       }
+      uploadData.append("tags", tags.join(","));
       uploadData.append("image", image);
       response = await fetch(`${apiUrl}/goods/with-image`, {
         method: "POST",
@@ -149,7 +151,7 @@ async function submitGood(event) {
       response = await fetch(`${apiUrl}/goods`, {
         method: "POST",
         headers: { ...headers, "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ ...payload, tags }),
       });
     }
     let responseBody;
@@ -167,6 +169,8 @@ async function submitGood(event) {
 
     setMessage(`「${payload.name}」已上架，商品編號：${responseBody.id}。`, "success");
     form.reset();
+    syncTagPicker();
+    $("draftResult").hidden = true;
   } catch (error) {
     const detail =
       error instanceof TypeError
@@ -268,3 +272,218 @@ updateImageForm.addEventListener("input", () => {
     updateImageMessage.hidden = true;
   }
 });
+
+// ---------------------------------------------------------------------------
+// 拍－說－上架：AI 草稿、標籤、宿舍清單、語音輸入
+// ---------------------------------------------------------------------------
+const QUICK_TAGS = ["甜甜價", "急售", "可立即取貨", "宿舍退宿", "租屋必備"];
+let aiEnabled = false;
+
+function parseTags(value) {
+  const seen = [];
+  for (const raw of value.split(/[,，、\s]+/)) {
+    const tag = raw.replace(/^[#＃]+/, "").trim();
+    if (tag && !seen.includes(tag)) seen.push(tag);
+  }
+  return seen.slice(0, 10);
+}
+
+function setTags(tags) {
+  $("tagsInput").value = parseTags(tags.join(",")).join(", ");
+  syncTagPicker();
+}
+
+function syncTagPicker() {
+  const current = parseTags($("tagsInput").value);
+  for (const button of $("tagPicker").querySelectorAll("button")) {
+    const on = current.includes(button.dataset.tag);
+    button.classList.toggle("active", on);
+    button.setAttribute("aria-pressed", String(on));
+  }
+}
+
+function buildTagPicker() {
+  const picker = $("tagPicker");
+  for (const tag of QUICK_TAGS) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "tag-chip";
+    button.dataset.tag = tag;
+    button.textContent = `#${tag}`;
+    button.addEventListener("click", () => {
+      const current = parseTags($("tagsInput").value);
+      const next = current.includes(tag)
+        ? current.filter((item) => item !== tag)
+        : [...current, tag];
+      setTags(next);
+    });
+    picker.append(button);
+  }
+  $("tagsInput").addEventListener("input", syncTagPicker);
+}
+
+function setDraftMessage(text, kind) {
+  const node = $("draftMessage");
+  node.textContent = text;
+  node.className = `form-message ${kind}`;
+  node.hidden = false;
+}
+
+function fillIfEmpty(name, value) {
+  const field = form.elements[name];
+  if (!field || value === null || value === undefined || value === "") return;
+  field.value = value;
+}
+
+function applyDraft(draft) {
+  fillIfEmpty("name", draft.name);
+  fillIfEmpty("description", draft.description);
+  const price = draft.asking_price ?? draft.suggested_price;
+  if (price !== null && price !== undefined) form.elements.price.value = price;
+  setTags(draft.tags || []);
+
+  const estimate = draft.price_estimate;
+  const priceNode = $("draftPrice");
+  if (estimate) {
+    priceNode.textContent =
+      `💰 估算建議售價 NT$${estimate.low}–${estimate.high}` +
+      `（以參考新品價 NT$${estimate.reference_new_price}、使用年數與狀況推估，僅供參考）。` +
+      (draft.asking_price !== null && draft.asking_price !== undefined
+        ? `你填的價格是 NT$${draft.asking_price}。`
+        : "");
+  }
+  const questions = $("draftQuestions");
+  questions.replaceChildren();
+  if (draft.follow_up_questions?.length) {
+    const title = document.createElement("strong");
+    title.textContent = "AI 想再確認：";
+    const list = document.createElement("ul");
+    for (const text of draft.follow_up_questions) {
+      const item = document.createElement("li");
+      item.textContent = text;
+      list.append(item);
+    }
+    const hint = document.createElement("small");
+    hint.textContent = "把答案補進上方描述後再按一次「AI 幫我填寫」，估價會更準。";
+    questions.append(title, list, hint);
+    questions.hidden = false;
+  } else {
+    questions.hidden = true;
+  }
+  $("draftResult").hidden = false;
+}
+
+async function requestDraft() {
+  const token = getAccessToken();
+  if (!token) {
+    $("loginRequired").hidden = false;
+    updateLoginLink("aiCard");
+    setDraftMessage("請先登入後再使用 AI 上架助理。", "error");
+    return;
+  }
+  const text = $("draftText").value.trim();
+  const image = $("draftImage").files[0];
+  const useAI = $("draftConsent").checked;
+  if (!text && !image) {
+    setDraftMessage("請至少拍一張照片或說一句描述。", "error");
+    return;
+  }
+  if (image && !useAI && !text) {
+    setDraftMessage("未同意使用 AI 時，請提供文字描述來產生草稿。", "error");
+    return;
+  }
+  if (image && image.size > 8 * 1024 * 1024) {
+    setDraftMessage("圖片太大，請選擇 8 MB 以下的檔案。", "error");
+    return;
+  }
+  const body = new FormData();
+  body.append("text", text);
+  body.append("use_ai", String(useAI));
+  if (image && useAI) body.append("image", image);
+
+  const button = $("draftButton");
+  button.disabled = true;
+  button.textContent = "分析中…";
+  $("draftMessage").hidden = true;
+  try {
+    const response = await fetch(`${validateApiUrl()}/seller/draft`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      body,
+    });
+    let payload;
+    try {
+      payload = await response.json();
+    } catch {
+      throw new Error("伺服器回應格式錯誤，請稍後再試。");
+    }
+    if (!response.ok) throw new Error(formatApiError(response, payload));
+    applyDraft(payload);
+    const via = payload.source === "ai" ? "AI 已" : "已用規則式分析";
+    setDraftMessage(
+      `${via}把結果填入下方表單，請確認後再刊登。${payload.note ? " " + payload.note : ""}`,
+      "success",
+    );
+  } catch (error) {
+    setDraftMessage(
+      error instanceof TypeError
+        ? "無法連線到 FastAPI，請確認服務狀態、網址與 CORS 設定。"
+        : error.message || "分析失敗，請稍後再試。",
+      "error",
+    );
+  } finally {
+    button.disabled = false;
+    button.textContent = "AI 幫我填寫";
+  }
+}
+
+async function loadSearchConfig() {
+  try {
+    const response = await fetch(`${validateApiUrl()}/search/config`);
+    if (!response.ok) return;
+    const config = await response.json();
+    const list = $("dormList");
+    for (const dorm of config.dorms || []) {
+      const option = document.createElement("option");
+      option.value = dorm;
+      list.append(option);
+    }
+    aiEnabled = Boolean(config.aiEnabled);
+    $("draftConsentRow").hidden = !aiEnabled;
+  } catch {
+    // 設定載入失敗不影響手動刊登。
+  }
+}
+
+const SpeechRecognitionApi = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (SpeechRecognitionApi) {
+  const micButton = $("draftMic");
+  micButton.hidden = false;
+  let recognition = null;
+  micButton.addEventListener("click", () => {
+    if (recognition) {
+      recognition.stop();
+      return;
+    }
+    recognition = new SpeechRecognitionApi();
+    recognition.lang = "zh-TW";
+    recognition.interimResults = false;
+    recognition.onresult = (event) => {
+      const spoken = [...event.results].map((result) => result[0].transcript).join("");
+      const box = $("draftText");
+      box.value = box.value ? `${box.value} ${spoken}` : spoken;
+    };
+    recognition.onerror = () => setDraftMessage("無法使用麥克風，請確認瀏覽器權限。", "error");
+    recognition.onend = () => {
+      recognition = null;
+      micButton.classList.remove("recording");
+    };
+    recognition.start();
+    micButton.classList.add("recording");
+  });
+}
+
+buildTagPicker();
+$("draftButton").addEventListener("click", requestDraft);
+loadSearchConfig();
+$("apiUrl").addEventListener("change", loadSearchConfig);

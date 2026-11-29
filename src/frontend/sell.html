@@ -11,6 +11,7 @@
       <div class="wrap">
         <strong class="brand">SmartDorm</strong>
         <span class="topbar-title">賣家刊登</span>
+        <a class="topbar-action" href="seller.html">賣家中心</a>
         <a class="topbar-action" href="index.html">回搜尋</a>
       </div>
     </header>
@@ -22,6 +23,34 @@
         <input id="apiUrl" type="url" autocomplete="url">
         <p>與其他前端頁面共用此瀏覽器的 API 設定。</p>
       </details>
+
+      <section class="registration-card" id="aiCard">
+        <h2>📸 拍－說－上架</h2>
+        <p class="registration-intro">拍一張照片、說一句話（例如「用了兩年的國際牌除濕機，500 元出售」），AI 會幫你填好下方的刊登表單，你確認後再送出。</p>
+        <div class="registration-fields">
+          <label class="form-field form-field-wide">
+            <span>商品照片</span>
+            <input id="draftImage" type="file" accept="image/jpeg,image/png,image/webp,image/gif" capture="environment">
+          </label>
+          <label class="form-field form-field-wide">
+            <span>簡單描述（可用語音輸入）</span>
+            <textarea id="draftText" rows="2" maxlength="500" placeholder="例如：用了兩年的國際牌除濕機，500 元出售"></textarea>
+          </label>
+        </div>
+        <div class="seller-actions">
+          <button id="draftMic" class="seller-secondary" type="button" hidden>🎤 語音輸入</button>
+          <button id="draftButton" class="register-button" type="button">AI 幫我填寫</button>
+        </div>
+        <label class="ai-consent" id="draftConsentRow" hidden>
+          <input id="draftConsent" type="checkbox">
+          <span>我同意將照片與文字送到已設定的 AI 服務辨識（未勾選時只用規則式文字分析，照片不會送出）</span>
+        </label>
+        <p id="draftMessage" class="form-message" role="status" aria-live="polite" hidden></p>
+        <div id="draftResult" class="draft-result" hidden>
+          <p id="draftPrice" class="draft-price"></p>
+          <div id="draftQuestions" class="draft-questions" hidden></div>
+        </div>
+      </section>
 
       <section class="registration-card">
         <h1>刊登二手商品</h1>
@@ -54,8 +83,17 @@
 
             <label class="form-field form-field-wide">
               <span>面交地點</span>
-              <input name="location" type="text" maxlength="100" placeholder="例如：中央大學正門" required>
+              <input name="location" type="text" maxlength="100" list="dormList" placeholder="選擇宿舍，例如：男一舍" required>
+              <datalist id="dormList"></datalist>
+              <small>選擇宿舍棟別後，買家搜尋時可以依距離排序。</small>
             </label>
+
+            <div class="form-field form-field-wide">
+              <span>亮點標籤</span>
+              <div id="tagPicker" class="tag-picker" role="group" aria-label="亮點標籤"></div>
+              <input id="tagsInput" name="tags" type="text" maxlength="600" placeholder="用逗號分隔，例如：宿舍退宿, 租屋必備">
+              <small>買家端的「甜甜價／急售／可立即取貨」快速篩選就是依這些標籤。</small>
+            </div>
 
             <label class="form-field form-field-wide">
               <span>商品圖片（選填）</span>
