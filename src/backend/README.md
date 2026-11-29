@@ -26,13 +26,17 @@
 | `POST` | `/search/image` | 選用 AI 圖片搜尋（multipart 欄位 `image`） |
 | `POST` | `/users/register` | 註冊 |
 | `POST` | `/auth/login` | 登入並取得 access token |
+| `GET` | `/users/me` | 查詢目前登入者的帳號與頭像 |
+| `PUT` | `/users/me/avatar` | 上傳或更換目前登入者的頭像 |
 | `POST` | `/goods` | 新增商品 |
+| `POST` | `/goods/with-image` | 上傳圖片至 R2 並新增商品（multipart） |
+| `PUT` | `/goods/{good_id}/image` | 商品賣家更換商品圖片網址 |
 | `GET` | `/favorites` | 查詢登入者收藏 |
 | `POST` | `/favorites/{good_id}` | 收藏商品 |
 | `DELETE` | `/favorites/{good_id}` | 取消收藏 |
 | `GET` | `/browse-history` | 查詢登入者瀏覽紀錄 |
 | `POST` | `/conversations` | 建立對話並傳送第一則訊息 |
-| `GET` | `/conversations` | 查詢登入者參與的對話與未讀數 |
+| `GET` | `/conversations` | 查詢登入者參與的對話、對方帳號與未讀數 |
 | `GET` | `/conversations/{conversation_id}/messages` | 讀取對話訊息並標記對方訊息為已讀 |
 | `POST` | `/conversations/{conversation_id}/messages` | 傳送訊息 |
 | `GET` | `/transactions` | 查詢登入者參與的交易 |
@@ -45,6 +49,14 @@
 ```text
 Authorization: Bearer <access_token>
 ```
+
+`POST /goods/with-image` 同樣需要登入，表單包含 `name`、`price`、`location`、選填的 `description`、`quantity` 和 `image` 檔案。圖片限 JPG、PNG、WebP、GIF 且不超過 8 MB；FastAPI 會驗證圖片簽名，再上傳到 Cloudflare R2。商品資料與圖片網址會一併寫入 MySQL。若 R2 上傳成功但資料庫寫入失敗，API 會嘗試刪除該圖片。
+
+`PUT /goods/{good_id}/image` 需要登入商品賣家，JSON body 為 `{"image_url": "https://..."}`。此操作會取代該商品原有的圖片網址；其他賣家的商品會收到 `403`。
+
+`GET /users/me` 回傳目前登入者的 `id`、`username` 和 `avatar_url`。`PUT /users/me/avatar` 使用 multipart 欄位 `image` 上傳 JPG、PNG、WebP 或 GIF（最多 8 MB），圖片放在 R2 的 `avatars/` prefix，公開網址存入 `users.avatar_url`。若資料庫更新失敗，API 會嘗試刪除剛上傳的 R2 物件。
+
+啟用商品或頭像圖片上傳需在 FastAPI 環境變數設定 `R2_ACCOUNT_ID`、`R2_BUCKET_NAME`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY` 和公開網址 `R2_PUBLIC_BASE_URL`。R2 憑證只放在後端環境，不可放進瀏覽器或前端設定。
 
 `GET /goods` 支援 `q`、`min_price`、`max_price`、`location`、`tag` 和 `sort_by`。排序值為 `newest`、`price_asc`、`price_desc`；分頁使用 `page` 和 `page_size`，每頁限 20、50 或 100 項。互動式 API 文件可在服務啟動後開啟 `/docs`。
 
@@ -85,9 +97,16 @@ cp .env.example .env.local
 ```bash
 mysql -h "$MYSQLHOST" -P "$MYSQLPORT" -u "$MYSQLUSER" -p "$MYSQLDATABASE" < Migration/00_init.sql
 mysql -h "$MYSQLHOST" -P "$MYSQLPORT" -u "$MYSQLUSER" -p "$MYSQLDATABASE" < Migration/02_transaction_quantity.sql
+mysql -h "$MYSQLHOST" -P "$MYSQLPORT" -u "$MYSQLUSER" -p "$MYSQLDATABASE" < Migration/03_user_avatar.sql
 ```
 
-`00_init.sql` 會建立並使用名為 `marketplace` 的資料庫，因此部署環境的 `MYSQLDATABASE` 通常也應為 `marketplace`。只有確定資料表已建立在其他資料庫時才更改此值。
+`00_init.sql` 會建立並使用名為 `marketplace` 的資料庫，因此部署環境的 `MYSQLDATABASE` 通常也應為 `marketplace`。只有確定資料表已建立在其他資料庫時才更改此值。上述命令適用於全新的資料庫；既有資料庫若已套用 migration 02，不要重跑 00 或 02，先確認 `users.avatar_url` 不存在，再只執行 migration 03。
+
+Migration 03 為 `users` 加入 nullable `avatar_url`。無論新舊資料庫，都只應在該欄位不存在時執行一次：
+
+```bash
+mysql -h "$MYSQLHOST" -P "$MYSQLPORT" -u "$MYSQLUSER" -p "$MYSQLDATABASE" < Migration/03_user_avatar.sql
+```
 
 啟動後端：
 
@@ -112,8 +131,9 @@ schema 和 migrations 位於專案根目錄 [`Migration/`](../../Migration/)：
 1. 新資料庫執行 `00_init.sql` 建立 Marketplace schema。
 2. `01_Example_test_data.sql` 是選用的開發用範例帳號資料。
 3. `02_transaction_quantity.sql` 為 `transactions` 加入 `quantity` 欄位。新資料庫在 `00_init.sql` 後執行；既有資料庫先確認欄位尚未存在，再執行一次。
+4. `03_user_avatar.sql` 為 `users` 表加入 nullable `avatar_url`。新資料庫在 `00_init.sql` 後執行；既有資料庫先確認欄位不存在，再執行一次。
 
-連線變數由 Railway FastAPI service 環境變數提供；後端透過 Railway 私有網路連資料庫。交易功能部署前，確認目標資料庫已套用 migration 02。
+連線變數由 Railway FastAPI service 環境變數提供；後端透過 Railway 私有網路連資料庫。部署新 API 前，確認目標資料庫已套用適用的 migration。
 
 ## 測試
 

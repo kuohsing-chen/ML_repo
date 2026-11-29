@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>登入 · SmartDorm</title>
+    <link rel="stylesheet" href="styles.css">
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="wrap">
+        <strong class="brand">SmartDorm</strong>
+        <span class="topbar-title">登入</span>
+        <a class="topbar-action" href="index.html">回搜尋</a>
+      </div>
+    </header>
+
+    <main class="wrap register-main">
+      <details class="api-settings">
+        <summary>API 連線設定</summary>
+        <label for="apiUrl">FastAPI 服務網址</label>
+        <input id="apiUrl" type="url" autocomplete="url">
+        <p>預設連線至 Railway；修改後會儲存在此瀏覽器。</p>
+      </details>
+
+      <section class="registration-card">
+        <h1>登入 SmartDorm</h1>
+        <p class="registration-intro">使用註冊時的帳號或 Email 登入。</p>
+
+        <form id="loginForm">
+          <div class="registration-fields">
+            <label class="form-field form-field-wide">
+              <span>帳號或 Email</span>
+              <input
+                name="identifier"
+                type="text"
+                minlength="1"
+                maxlength="100"
+                autocomplete="username"
+                required
+              >
+            </label>
+
+            <label class="form-field form-field-wide">
+              <span>密碼</span>
+              <input
+                name="password"
+                type="password"
+                maxlength="128"
+                autocomplete="current-password"
+                required
+              >
+            </label>
+          </div>
+
+          <p id="loginMessage" class="form-message" role="status" aria-live="polite" hidden></p>
+          <button id="loginButton" class="register-button" type="submit">登入</button>
+        </form>
+
+        <p class="registration-footer">還沒有帳號？<a href="register.html">建立帳號</a></p>
+      </section>
+    </main>
+    <script src="login.js"></script>
+  </body>
+</html>

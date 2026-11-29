@@ -13,6 +13,19 @@ class GoodsApiTests(unittest.TestCase):
     def setUp(self) -> None:
         self.client = TestClient(main.app)
 
+    def test_cors_allows_authenticated_image_update(self) -> None:
+        response = self.client.options(
+            "/goods/4/image",
+            headers={
+                "Origin": "http://localhost:5500",
+                "Access-Control-Request-Method": "PUT",
+                "Access-Control-Request-Headers": "authorization,content-type",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("PUT", response.headers["access-control-allow-methods"])
+
     @staticmethod
     def make_good(good_id: int) -> dict[str, object]:
         return {
@@ -115,6 +128,424 @@ class GoodsApiTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 401)
         insert.assert_not_called()
+
+    def test_adding_good_uses_authenticated_seller_and_image_url(self) -> None:
+        secret = "test-secret-with-at-least-32-characters"
+        with (
+            patch.dict(os.environ, {"AUTH_TOKEN_SECRET": secret}),
+            patch.object(main, "_query_database", return_value=[{"id": 7}]),
+            patch.object(main, "_insert_good", return_value=17) as insert,
+        ):
+            token = main._create_access_token(7)
+            response = self.client.post(
+                "/goods",
+                headers={"Authorization": f"Bearer {token}"},
+                json={
+                    "name": "Book",
+                    "price": "12.50",
+                    "quantity": 1,
+                    "location": "Campus",
+                    "image_url": "https://images.example.test/book.jpg",
+                },
+            )
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json(), {"id": 17})
+        args, kwargs = insert.call_args
+        self.assertEqual(args[0].name, "Book")
+        self.assertEqual(str(args[0].image_url), "https://images.example.test/book.jpg")
+        self.assertEqual(args[1], 7)
+        self.assertEqual(kwargs, {})
+
+    def test_good_image_url_must_be_http_and_fit_database_column(self) -> None:
+        secret = "test-secret-with-at-least-32-characters"
+        with (
+            patch.dict(os.environ, {"AUTH_TOKEN_SECRET": secret}),
+            patch.object(main, "_query_database", return_value=[{"id": 7}]),
+            patch.object(main, "_insert_good") as insert,
+        ):
+            token = main._create_access_token(7)
+            response = self.client.post(
+                "/goods",
+                headers={"Authorization": f"Bearer {token}"},
+                json={
+                    "name": "Book",
+                    "price": "12.50",
+                    "location": "Campus",
+                    "image_url": "javascript:alert(1)",
+                },
+            )
+
+        self.assertEqual(response.status_code, 422)
+        insert.assert_not_called()
+
+    def test_adding_good_and_image_uses_one_database_transaction(self) -> None:
+        connection = Mock()
+        cursor = Mock()
+        cursor.lastrowid = 17
+        connection.cursor.return_value = cursor
+        good = main.GoodCreate(
+            name="Book",
+            description="Used textbook",
+            price="12.50",
+            quantity=2,
+            location="Campus",
+            image_url="https://images.example.test/book.jpg",
+        )
+
+        with (
+            patch.object(main, "_database_config", return_value={}),
+            patch.object(main.mysql.connector, "connect", return_value=connection),
+        ):
+            good_id = main._insert_good(good, seller_id=7)
+
+        self.assertEqual(good_id, 17)
+        self.assertEqual(cursor.execute.call_count, 2)
+        self.assertEqual(
+            cursor.execute.call_args_list[1].args[1],
+            (17, "https://images.example.test/book.jpg"),
+        )
+        connection.commit.assert_called_once_with()
+        connection.rollback.assert_not_called()
+        cursor.close.assert_called_once_with()
+        connection.close.assert_called_once_with()
+
+    def test_good_image_insert_failure_rolls_back_new_good(self) -> None:
+        connection = Mock()
+        cursor = Mock()
+        cursor.lastrowid = 17
+        cursor.execute.side_effect = [None, main.mysql.connector.Error("write failed")]
+        connection.cursor.return_value = cursor
+        good = main.GoodCreate(
+            name="Book",
+            price="12.50",
+            location="Campus",
+            image_url="https://images.example.test/book.jpg",
+        )
+
+        with (
+            patch.object(main, "_database_config", return_value={}),
+            patch.object(main.mysql.connector, "connect", return_value=connection),
+            self.assertLogs(main.logger, level="ERROR"),
+        ):
+            with self.assertRaises(main.HTTPException) as error:
+                main._insert_good(good, seller_id=7)
+
+        self.assertEqual(error.exception.status_code, 503)
+        connection.rollback.assert_called_once_with()
+        connection.commit.assert_not_called()
+
+    def test_uploaded_image_and_good_are_created_for_authenticated_seller(self) -> None:
+        secret = "test-secret-with-at-least-32-characters"
+        image_bytes = b"\x89PNG\r\n\x1a\nvalid-test-png"
+        storage = Mock()
+        with (
+            patch.dict(
+                os.environ,
+                {
+                    "AUTH_TOKEN_SECRET": secret,
+                    "R2_ACCOUNT_ID": "account",
+                    "R2_BUCKET_NAME": "marketplace",
+                    "R2_ACCESS_KEY_ID": "access-key",
+                    "R2_SECRET_ACCESS_KEY": "secret-key",
+                },
+            ),
+            patch.object(main, "_query_database", return_value=[{"id": 7}]),
+            patch.object(main, "_insert_good", return_value=17) as insert_good,
+            patch.object(main.boto3, "client", return_value=storage) as r2_client,
+        ):
+            token = main._create_access_token(7)
+            response = self.client.post(
+                "/goods/with-image",
+                headers={"Authorization": f"Bearer {token}"},
+                data={
+                    "name": "Book",
+                    "description": "Good condition",
+                    "price": "12.50",
+                    "quantity": "1",
+                    "location": "Campus",
+                },
+                files={"image": ("book.png", image_bytes, "image/png")},
+            )
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json(), {"id": 17})
+        r2_client.assert_called_once_with(
+            "s3",
+            endpoint_url="https://account.r2.cloudflarestorage.com",
+            aws_access_key_id="access-key",
+            aws_secret_access_key="secret-key",
+            region_name="auto",
+        )
+        storage.put_object.assert_called_once()
+        upload = storage.put_object.call_args.kwargs
+        self.assertEqual(upload["Bucket"], "marketplace")
+        self.assertEqual(upload["Body"], image_bytes)
+        self.assertEqual(upload["ContentType"], "image/png")
+        args, kwargs = insert_good.call_args
+        self.assertEqual(args[0].name, "Book")
+        self.assertEqual(args[1], 7)
+        self.assertEqual(kwargs["image_url"], f"{main.R2_PUBLIC_BASE_URL}/{upload['Key']}")
+        storage.delete_object.assert_not_called()
+
+    def test_uploaded_r2_image_is_removed_when_good_creation_fails(self) -> None:
+        secret = "test-secret-with-at-least-32-characters"
+        storage = Mock()
+        with (
+            patch.dict(os.environ, {"AUTH_TOKEN_SECRET": secret}),
+            patch.object(main, "_query_database", return_value=[{"id": 7}]),
+            patch.object(
+                main,
+                "_upload_product_image",
+                return_value=(
+                    "goods/test.png",
+                    "https://images.example.test/goods/test.png",
+                    storage,
+                    "marketplace",
+                ),
+            ),
+            patch.object(
+                main,
+                "_insert_good",
+                side_effect=main.HTTPException(status_code=503, detail="database error"),
+            ),
+        ):
+            token = main._create_access_token(7)
+            response = self.client.post(
+                "/goods/with-image",
+                headers={"Authorization": f"Bearer {token}"},
+                data={
+                    "name": "Book",
+                    "price": "12.50",
+                    "quantity": "1",
+                    "location": "Campus",
+                },
+                files={"image": ("book.png", b"\x89PNG\r\n\x1a\n", "image/png")},
+            )
+
+        self.assertEqual(response.status_code, 503)
+        storage.delete_object.assert_called_once_with(
+            Bucket="marketplace", Key="goods/test.png"
+        )
+
+    def test_uploaded_image_rejects_non_image_content(self) -> None:
+        secret = "test-secret-with-at-least-32-characters"
+        with (
+            patch.dict(os.environ, {"AUTH_TOKEN_SECRET": secret}),
+            patch.object(main, "_query_database", return_value=[{"id": 7}]),
+            patch.object(main.boto3, "client") as r2_client,
+        ):
+            token = main._create_access_token(7)
+            response = self.client.post(
+                "/goods/with-image",
+                headers={"Authorization": f"Bearer {token}"},
+                data={
+                    "name": "Book",
+                    "price": "12.50",
+                    "quantity": "1",
+                    "location": "Campus",
+                },
+                files={"image": ("fake.png", b"<script>not an image</script>", "image/png")},
+            )
+
+        self.assertEqual(response.status_code, 400)
+        r2_client.assert_not_called()
+
+    def test_uploaded_image_requires_r2_backend_configuration(self) -> None:
+        secret = "test-secret-with-at-least-32-characters"
+        r2_environment = {
+            "R2_ACCOUNT_ID": "",
+            "R2_BUCKET_NAME": "",
+            "R2_ACCESS_KEY_ID": "",
+            "R2_SECRET_ACCESS_KEY": "",
+        }
+        with (
+            patch.dict(os.environ, {"AUTH_TOKEN_SECRET": secret, **r2_environment}),
+            patch.object(main, "_query_database", return_value=[{"id": 7}]),
+            patch.object(main.boto3, "client") as r2_client,
+        ):
+            token = main._create_access_token(7)
+            response = self.client.post(
+                "/goods/with-image",
+                headers={"Authorization": f"Bearer {token}"},
+                data={
+                    "name": "Book",
+                    "price": "12.50",
+                    "quantity": "1",
+                    "location": "Campus",
+                },
+                files={"image": ("book.png", b"\x89PNG\r\n\x1a\n", "image/png")},
+            )
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["detail"], "Image uploads are not configured.")
+        r2_client.assert_not_called()
+
+    def test_existing_good_image_is_replaced_for_its_seller(self) -> None:
+        connection = Mock()
+        cursor = Mock()
+        cursor.fetchone.return_value = {"seller_id": 7}
+        connection.cursor.return_value = cursor
+        image_url = main.GoodImageUpdate(
+            image_url="https://images.example.test/new-book.jpg"
+        ).image_url
+
+        with (
+            patch.object(main, "_database_config", return_value={}),
+            patch.object(main.mysql.connector, "connect", return_value=connection),
+        ):
+            main._replace_good_image(4, 7, image_url)
+
+        self.assertEqual(cursor.execute.call_count, 3)
+        self.assertIn("SELECT seller_id FROM goods", cursor.execute.call_args_list[0].args[0])
+        self.assertEqual(cursor.execute.call_args_list[1].args[1], (4,))
+        self.assertEqual(
+            cursor.execute.call_args_list[2].args[1],
+            (4, "https://images.example.test/new-book.jpg"),
+        )
+        connection.commit.assert_called_once_with()
+        connection.rollback.assert_not_called()
+
+    def test_seller_cannot_replace_another_goods_image(self) -> None:
+        connection = Mock()
+        cursor = Mock()
+        cursor.fetchone.return_value = {"seller_id": 3}
+        connection.cursor.return_value = cursor
+        image_url = main.GoodImageUpdate(
+            image_url="https://images.example.test/new-book.jpg"
+        ).image_url
+
+        with (
+            patch.object(main, "_database_config", return_value={}),
+            patch.object(main.mysql.connector, "connect", return_value=connection),
+        ):
+            with self.assertRaises(main.HTTPException) as error:
+                main._replace_good_image(4, 7, image_url)
+
+        self.assertEqual(error.exception.status_code, 403)
+        self.assertEqual(cursor.execute.call_count, 1)
+        connection.rollback.assert_called_once_with()
+        connection.commit.assert_not_called()
+
+    def test_image_update_route_uses_authenticated_seller(self) -> None:
+        secret = "test-secret-with-at-least-32-characters"
+        with (
+            patch.dict(os.environ, {"AUTH_TOKEN_SECRET": secret}),
+            patch.object(main, "_query_database", return_value=[{"id": 7}]),
+            patch.object(main, "_replace_good_image") as replace_image,
+        ):
+            token = main._create_access_token(7)
+            response = self.client.put(
+                "/goods/4/image",
+                headers={"Authorization": f"Bearer {token}"},
+                json={"image_url": "https://images.example.test/new-book.jpg"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"id": 4})
+        args = replace_image.call_args.args
+        self.assertEqual(args[0:2], (4, 7))
+        self.assertEqual(str(args[2]), "https://images.example.test/new-book.jpg")
+
+    def test_current_user_profile_requires_authentication(self) -> None:
+        response = self.client.get("/users/me")
+
+        self.assertEqual(response.status_code, 401)
+
+    def test_current_user_profile_returns_avatar_url(self) -> None:
+        secret = "test-secret-with-at-least-32-characters"
+        with (
+            patch.dict(os.environ, {"AUTH_TOKEN_SECRET": secret}),
+            patch.object(
+                main,
+                "_query_database",
+                side_effect=[
+                    [{"id": 7}],
+                    [
+                        {
+                            "id": 7,
+                            "username": "student",
+                            "avatar_url": "avatars/profile.png",
+                        }
+                    ],
+                ],
+            ),
+        ):
+            token = main._create_access_token(7)
+            response = self.client.get(
+                "/users/me",
+                headers={"Authorization": f"Bearer {token}"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json(),
+            {
+                "id": 7,
+                "username": "student",
+                "avatar_url": f"{main.R2_PUBLIC_BASE_URL}/avatars/profile.png",
+            },
+        )
+
+    def test_avatar_upload_updates_authenticated_user(self) -> None:
+        secret = "test-secret-with-at-least-32-characters"
+        storage = Mock()
+        with (
+            patch.dict(os.environ, {"AUTH_TOKEN_SECRET": secret}),
+            patch.object(main, "_query_database", return_value=[{"id": 7}]),
+            patch.object(main, "_r2_client", return_value=(storage, "marketplace")),
+            patch.object(main, "_execute_database", return_value=1) as execute,
+        ):
+            token = main._create_access_token(7)
+            response = self.client.put(
+                "/users/me/avatar",
+                headers={"Authorization": f"Bearer {token}"},
+                files={"image": ("avatar.png", b"\x89PNG\r\n\x1a\n", "image/png")},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        upload = storage.put_object.call_args.kwargs
+        self.assertTrue(upload["Key"].startswith("avatars/"))
+        image_url = f"{main.R2_PUBLIC_BASE_URL}/{upload['Key']}"
+        self.assertEqual(response.json(), {"avatar_url": image_url})
+        execute.assert_called_once_with(
+            "UPDATE users SET avatar_url = %s WHERE id = %s", (image_url, 7)
+        )
+        storage.delete_object.assert_not_called()
+
+    def test_avatar_upload_is_removed_when_database_update_fails(self) -> None:
+        secret = "test-secret-with-at-least-32-characters"
+        storage = Mock()
+        with (
+            patch.dict(os.environ, {"AUTH_TOKEN_SECRET": secret}),
+            patch.object(main, "_query_database", return_value=[{"id": 7}]),
+            patch.object(
+                main,
+                "_upload_avatar_image",
+                return_value=(
+                    "avatars/profile.png",
+                    "https://images.example.test/avatars/profile.png",
+                    storage,
+                    "marketplace",
+                ),
+            ),
+            patch.object(
+                main,
+                "_execute_database",
+                side_effect=main.HTTPException(status_code=503, detail="database error"),
+            ),
+        ):
+            token = main._create_access_token(7)
+            response = self.client.put(
+                "/users/me/avatar",
+                headers={"Authorization": f"Bearer {token}"},
+                files={"image": ("avatar.png", b"\x89PNG\r\n\x1a\n", "image/png")},
+            )
+
+        self.assertEqual(response.status_code, 503)
+        storage.delete_object.assert_called_once_with(
+            Bucket="marketplace", Key="avatars/profile.png"
+        )
 
     def test_conversation_uses_authenticated_buyer_id(self) -> None:
         secret = "test-secret-with-at-least-32-characters"
@@ -286,6 +717,7 @@ class GoodsApiTests(unittest.TestCase):
             "good_name": "Book",
             "buyer_id": 7,
             "seller_id": 2,
+            "other_username": "seller",
             "created_at": datetime(2026, 1, 1),
             "latest_message": "Hello",
             "latest_message_at": datetime(2026, 1, 2),
@@ -307,7 +739,8 @@ class GoodsApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["items"][0]["latest_message"], "Hello")
         self.assertEqual(response.json()["items"][0]["unread_count"], 1)
-        self.assertEqual(query.call_args_list[1].args[1][:3], (7, 7, 7))
+        self.assertEqual(response.json()["items"][0]["other_username"], "seller")
+        self.assertEqual(query.call_args_list[1].args[1][:4], (7, 7, 7, 7))
 
     def test_transaction_list_contains_only_user_participation_query(self) -> None:
         secret = "test-secret-with-at-least-32-characters"

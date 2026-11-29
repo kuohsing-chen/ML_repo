@@ -2,6 +2,7 @@ const DEFAULT_API_URL =
   "https://marketplace-api-production-153a0a25.up.railway.app";
 const state = { badges: new Set(), image: null, aiEnabled: false, seq: 0 };
 const $ = (id) => document.getElementById(id);
+let currentUser = null;
 
 function toast(message) {
   const node = $("toast");
@@ -66,12 +67,252 @@ function getApiUrl() {
   return $("apiUrl").value.trim().replace(/\/+$/, "");
 }
 
+function getAccessToken() {
+  try {
+    return sessionStorage.getItem("marketplace_access_token");
+  } catch {
+    return null;
+  }
+}
+
+function getLoginUrl(returnTarget = location.href) {
+  const returnUrl = new URL(returnTarget, location.href);
+  const loginUrl = new URL("login.html", location.href);
+  loginUrl.searchParams.set(
+    "next",
+    `${returnUrl.pathname}${returnUrl.search}${returnUrl.hash}`,
+  );
+  return loginUrl.href;
+}
+
 function setApiError(payload, status) {
   if (typeof payload.detail === "string") return payload.detail;
   if (Array.isArray(payload.detail)) {
     return payload.detail.map((item) => item.msg).join("；");
   }
   return `搜尋失敗（HTTP ${status}）`;
+}
+
+function getApiError(payload, status) {
+  return payload && typeof payload === "object"
+    ? setApiError(payload, status)
+    : `API 請求失敗（HTTP ${status}）`;
+}
+
+async function addFavorite(goodId, button) {
+  const token = getAccessToken();
+  if (!token) {
+    location.assign(getLoginUrl());
+    return;
+  }
+
+  button.disabled = true;
+  button.textContent = "收藏中…";
+  try {
+    const response = await fetch(`${getApiUrl()}/favorites/${goodId}`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const result = await response.json();
+    if (response.status === 401) {
+      endSession();
+      location.assign(getLoginUrl());
+      return;
+    }
+    if (response.status === 409) {
+      button.textContent = "已收藏";
+      button.classList.add("is-saved");
+      toast("這項商品已在收藏中。");
+      return;
+    }
+    if (!response.ok) {
+      throw new Error(getApiError(result, response.status));
+    }
+    button.textContent = "已收藏";
+    button.classList.add("is-saved");
+    toast("已加入收藏。");
+  } catch (error) {
+    button.disabled = false;
+    button.textContent = "♡ 收藏";
+    toast(`加入收藏失敗：${error.message}`);
+  }
+}
+
+function startConversation(good) {
+  const conversationUrl = new URL("messages.html", location.href);
+  conversationUrl.searchParams.set("good_id", String(good.id));
+  conversationUrl.searchParams.set("good_name", good.name);
+  conversationUrl.searchParams.set("seller_id", String(good.seller_id));
+  if (!getAccessToken()) {
+    location.assign(getLoginUrl(conversationUrl.href));
+    return;
+  }
+  if (currentUser?.id === good.seller_id) {
+    toast("不能對自己刊登的商品發訊息。");
+    return;
+  }
+  location.assign(conversationUrl.href);
+}
+
+function startPurchase(good) {
+  const purchaseUrl = new URL("purchase.html", location.href);
+  purchaseUrl.searchParams.set("good_id", String(good.id));
+  if (!getAccessToken()) {
+    location.assign(getLoginUrl(purchaseUrl.href));
+    return;
+  }
+  if (currentUser?.id === good.seller_id) {
+    toast("不能購買自己刊登的商品。");
+    return;
+  }
+  location.assign(purchaseUrl.href);
+}
+
+function goodDetailsUrl(goodId) {
+  const detailUrl = new URL("good.html", location.href);
+  detailUrl.searchParams.set("good_id", String(goodId));
+  detailUrl.searchParams.set(
+    "return_to",
+    `${location.pathname}${location.search}${location.hash}`,
+  );
+  return detailUrl.href;
+}
+
+function renderSignedOut() {
+  currentUser = null;
+  $("signedOutActions").hidden = false;
+  $("signedInActions").hidden = true;
+  $("accountDropdown").hidden = true;
+  $("accountToggle").setAttribute("aria-expanded", "false");
+}
+
+function renderSignedIn(profile) {
+  currentUser = profile;
+  $("signedOutActions").hidden = true;
+  $("signedInActions").hidden = false;
+  $("accountName").textContent = profile.username;
+  $("accountToggle").setAttribute(
+    "aria-label",
+    `帳號選單：${profile.username}`,
+  );
+  $("accountInitial").textContent =
+    Array.from(profile.username.trim())[0] || "用";
+
+  const avatar = $("accountAvatar");
+  avatar.onerror = () => {
+    avatar.hidden = true;
+    $("accountInitial").hidden = false;
+  };
+  if (profile.avatar_url) {
+    avatar.src = profile.avatar_url;
+    avatar.hidden = false;
+    $("accountInitial").hidden = true;
+  } else {
+    avatar.removeAttribute("src");
+    avatar.hidden = true;
+    $("accountInitial").hidden = false;
+  }
+}
+
+function endSession(message) {
+  try {
+    sessionStorage.removeItem("marketplace_access_token");
+  } catch {
+    toast("瀏覽器未允許清除登入憑證。");
+    return;
+  }
+  renderSignedOut();
+  if (message) toast(message);
+}
+
+async function loadCurrentUser() {
+  let token;
+  try {
+    token = sessionStorage.getItem("marketplace_access_token");
+  } catch {
+    renderSignedOut();
+    toast("無法讀取登入狀態，請重新登入。");
+    return;
+  }
+  if (!token) {
+    renderSignedOut();
+    return;
+  }
+
+  renderSignedIn({ username: "使用者", avatar_url: null });
+  try {
+    const response = await fetch(`${getApiUrl()}/users/me`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const profile = await response.json();
+    if (response.status === 401) {
+      endSession("登入狀態已失效，請重新登入。");
+      return;
+    }
+    if (!response.ok) {
+      throw new Error(getApiError(profile, response.status));
+    }
+    if (
+      !profile ||
+      typeof profile.username !== "string" ||
+      (profile.avatar_url !== null &&
+        typeof profile.avatar_url !== "string")
+    ) {
+      throw new Error("帳號資料格式不正確。");
+    }
+    renderSignedIn(profile);
+  } catch (error) {
+    toast(`無法載入帳號資訊：${error.message}`);
+  }
+}
+
+async function uploadAvatar(file) {
+  if (file.size > 8 * 1024 * 1024) {
+    toast("圖片太大（上限 8MB）");
+    return;
+  }
+  if (!["image/jpeg", "image/png", "image/webp", "image/gif"].includes(file.type)) {
+    toast("只能上傳 JPG、PNG、WebP 或 GIF 圖片");
+    return;
+  }
+
+  let token;
+  try {
+    token = sessionStorage.getItem("marketplace_access_token");
+  } catch {
+    toast("無法讀取登入憑證，請重新登入。");
+    return;
+  }
+  if (!token) {
+    renderSignedOut();
+    toast("請先登入再更換頭像。");
+    return;
+  }
+
+  const formData = new FormData();
+  formData.append("image", file);
+  try {
+    const response = await fetch(`${getApiUrl()}/users/me/avatar`, {
+      method: "PUT",
+      headers: { Authorization: `Bearer ${token}` },
+      body: formData,
+    });
+    const result = await response.json();
+    if (response.status === 401) {
+      endSession("登入狀態已失效，請重新登入。");
+      return;
+    }
+    if (!response.ok) {
+      throw new Error(getApiError(result, response.status));
+    }
+    if (typeof result.avatar_url !== "string") {
+      throw new Error("頭像更新回應格式不正確。");
+    }
+    renderSignedIn({ ...currentUser, avatar_url: result.avatar_url });
+    toast("頭像已更新。");
+  } catch (error) {
+    toast(`頭像更新失敗：${error.message}`);
+  }
 }
 
 async function init() {
@@ -257,10 +498,17 @@ function card(good) {
     cover.style.background = `hsl(${hueFor(good.id)} 55% 90%)`;
     cover.textContent = iconFor(good.name);
   }
+  const imageLink = element("a", "good-card-image-link");
+  imageLink.href = goodDetailsUrl(good.id);
+  imageLink.setAttribute("aria-label", `查看商品詳情：${good.name}`);
+  imageLink.append(cover);
 
   const body = element("div", "body");
   const row = element("div", "row1");
-  row.append(element("h3", "name", good.name));
+  const nameLink = element("a", "good-card-name-link");
+  nameLink.href = goodDetailsUrl(good.id);
+  nameLink.append(element("h3", "name", good.name));
+  row.append(nameLink);
   if ($("sort").value === "smart") {
     row.append(element("span", "score", `${good.match.score}% 推薦`));
   }
@@ -308,7 +556,24 @@ function card(good) {
     );
     body.append(why);
   }
-  article.append(cover, body);
+  const favoriteButton = element("button", "favorite-button", "♡ 收藏");
+  favoriteButton.type = "button";
+  favoriteButton.setAttribute("aria-label", `收藏商品：${good.name}`);
+  favoriteButton.addEventListener("click", () =>
+    addFavorite(good.id, favoriteButton),
+  );
+  body.append(favoriteButton);
+  const contactButton = element("button", "contact-button", "聯絡賣家");
+  contactButton.type = "button";
+  contactButton.addEventListener("click", () => startConversation(good));
+  body.append(contactButton);
+  if (good.status === "available" && good.quantity > 0) {
+    const purchaseButton = element("button", "purchase-button", "立即購買");
+    purchaseButton.type = "button";
+    purchaseButton.addEventListener("click", () => startPurchase(good));
+    body.append(purchaseButton);
+  }
+  article.append(imageLink, body);
   return article;
 }
 
@@ -383,7 +648,36 @@ $("filters").addEventListener("click", (event) => {
 $("apiUrl").addEventListener("change", () => {
   store.set("marketplace_api_url", getApiUrl());
   init();
+  loadCurrentUser();
 });
+$("accountToggle").addEventListener("click", () => {
+  const menu = $("accountDropdown");
+  menu.hidden = !menu.hidden;
+  $("accountToggle").setAttribute(
+    "aria-expanded",
+    String(!menu.hidden),
+  );
+});
+$("accountArea").addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    $("accountDropdown").hidden = true;
+    $("accountToggle").setAttribute("aria-expanded", "false");
+    $("accountToggle").focus();
+  }
+});
+document.addEventListener("click", (event) => {
+  if (!$("accountArea").contains(event.target)) {
+    $("accountDropdown").hidden = true;
+    $("accountToggle").setAttribute("aria-expanded", "false");
+  }
+});
+$("chooseAvatarButton").addEventListener("click", () => $("avatarInput").click());
+$("avatarInput").addEventListener("change", (event) => {
+  const [file] = event.target.files;
+  event.target.value = "";
+  if (file) uploadAvatar(file);
+});
+$("logoutButton").addEventListener("click", () => endSession("已登出。"));
 $("aiConsent").addEventListener("change", () => {
   syncAiControls();
   if (!$("aiConsent").checked) clearImage(false);
@@ -445,3 +739,4 @@ function syncAiControls() {
 }
 
 init();
+loadCurrentUser();

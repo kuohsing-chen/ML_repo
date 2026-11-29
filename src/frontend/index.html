@@ -11,6 +11,54 @@
       <div class="wrap">
         <strong class="brand">SmartDorm</strong>
         <span class="topbar-title">找東西</span>
+        <button
+          class="mobile-menu-toggle"
+          type="button"
+          aria-label="開啟導覽選單"
+          aria-controls="signedOutActions signedInActions"
+          aria-expanded="false"
+        >
+          <span aria-hidden="true">☰</span>
+        </button>
+        <nav id="signedOutActions" class="topbar-actions" aria-label="帳號與刊登">
+          <a class="topbar-action" href="login.html">登入</a>
+          <a class="topbar-action" href="register.html">註冊</a>
+          <a class="topbar-action" href="sell.html">上架</a>
+        </nav>
+        <div id="signedInActions" class="topbar-actions account-actions" hidden>
+          <a class="topbar-action" href="favorites.html">收藏</a>
+          <a class="topbar-action" href="messages.html">訊息</a>
+          <a class="topbar-action" href="purchase.html">購買</a>
+          <a class="topbar-action" href="sell.html">上架</a>
+          <div id="accountArea" class="account-area">
+            <button
+              id="accountToggle"
+              class="avatar-button"
+              type="button"
+              aria-label="帳號選單"
+              aria-controls="accountDropdown"
+              aria-expanded="false"
+            >
+              <img id="accountAvatar" alt="" hidden>
+              <span id="accountInitial" aria-hidden="true">?</span>
+            </button>
+            <div id="accountDropdown" class="account-dropdown" hidden>
+              <span id="accountName" class="account-name"></span>
+              <button id="chooseAvatarButton" class="account-menu-action" type="button">
+                更換頭像
+              </button>
+              <input
+                id="avatarInput"
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/gif"
+                hidden
+              >
+              <button id="logoutButton" class="account-menu-action" type="button">
+                登出
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
     </header>
 
@@ -82,8 +130,8 @@
       <div id="results" class="results"></div>
       <div id="empty" class="empty" hidden></div>
     </main>
-
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <script src="app.js"></script>
+    <script src="navigation.js"></script>
   </body>
 </html>

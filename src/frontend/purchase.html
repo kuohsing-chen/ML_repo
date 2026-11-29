@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>購買 · SmartDorm</title>
+    <link rel="stylesheet" href="styles.css">
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="wrap">
+        <strong class="brand">SmartDorm</strong>
+        <span class="topbar-title">購買</span>
+        <button class="mobile-menu-toggle" type="button" aria-label="開啟導覽選單" aria-controls="mainNavigation" aria-expanded="false">
+          <span aria-hidden="true">☰</span>
+        </button>
+        <nav id="mainNavigation" class="topbar-actions" aria-label="主要導覽">
+          <a class="topbar-action" href="index.html">找東西</a>
+          <a class="topbar-action" href="favorites.html">收藏</a>
+          <a class="topbar-action" href="messages.html">訊息</a>
+          <a class="topbar-action" href="sell.html">上架</a>
+          <button id="logoutButton" class="topbar-action topbar-action-button" type="button">
+            登出
+          </button>
+        </nav>
+      </div>
+    </header>
+
+    <main class="wrap purchase-page">
+      <details class="api-settings">
+        <summary>API 連線設定</summary>
+        <label for="apiUrl">FastAPI 服務網址</label>
+        <input id="apiUrl" type="url" autocomplete="url">
+        <p>與其他前端頁面共用此瀏覽器的 API 設定。</p>
+      </details>
+
+      <section class="registration-card">
+        <h1>確認購買</h1>
+        <p id="checkoutStatus" class="count" aria-live="polite">讀取商品中…</p>
+        <p id="checkoutError" class="form-message error" role="alert" hidden></p>
+        <article id="purchaseGood" class="purchase-good" hidden></article>
+        <form id="purchaseForm" class="purchase-form" hidden>
+          <label class="form-field">
+            <span>購買數量</span>
+            <input id="purchaseQuantity" name="quantity" type="number" min="1" step="1" value="1" required>
+          </label>
+          <p id="purchaseTotal" class="purchase-total"></p>
+          <p class="purchase-note">此頁會建立待處理交易並預留庫存；不會收取線上款項，請再與賣家聯絡安排交易。</p>
+          <button id="purchaseButton" class="register-button" type="submit">確認下單</button>
+        </form>
+        <p id="purchaseSuccess" class="form-message success" role="status" hidden></p>
+        <a class="topbar-action purchase-back-link" href="index.html">返回搜尋</a>
+      </section>
+
+      <section class="registration-card purchase-orders">
+        <h2>我的購買紀錄</h2>
+        <p id="ordersStatus" class="count" aria-live="polite">讀取中…</p>
+        <p id="ordersError" class="form-message error" role="alert" hidden></p>
+        <div id="purchaseOrders" class="purchase-order-list"></div>
+        <p id="ordersEmpty" class="empty" hidden>目前沒有購買紀錄。</p>
+        <button id="loadMoreOrders" class="chip" type="button" hidden>載入更多紀錄</button>
+      </section>
+    </main>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="purchase.js"></script>
+    <script src="navigation.js"></script>
+  </body>
+</html>

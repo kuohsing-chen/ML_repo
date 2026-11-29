@@ -4,14 +4,18 @@ import os
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from enum import Enum, IntEnum
+from uuid import uuid4
 
+import boto3
 import jwt
 import mysql.connector
+from botocore.client import BaseClient
+from botocore.exceptions import BotoCoreError, ClientError
 from mysql.connector import errorcode
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, HttpUrl, field_validator
 from pwdlib import PasswordHash, exceptions
 
 from .smart_search import (
@@ -27,6 +31,7 @@ logger = logging.getLogger(__name__)
 password_hasher = PasswordHash.recommended()
 bearer_scheme = HTTPBearer(auto_error=False)
 ACCESS_TOKEN_MINUTES = 60
+MAX_IMAGE_BYTES = 8 * 1024 * 1024
 
 # 公開 R2 網域可用環境變數覆寫；不需在程式碼或前端放入 R2 憑證。
 R2_PUBLIC_BASE_URL = os.getenv(
@@ -51,7 +56,7 @@ frontend_origins = [
 app.add_middleware(
     CORSMiddleware,
     allow_origins=frontend_origins,
-    allow_methods=["GET", "POST", "DELETE"],
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
     allow_headers=["*"],
 )
 
@@ -83,6 +88,25 @@ class GoodCreate(BaseModel):
     price: Decimal = Field(gt=0, max_digits=10, decimal_places=2)
     quantity: int = Field(default=1, ge=1)
     location: str = Field(min_length=1, max_length=100)
+    image_url: HttpUrl | None = None
+
+    @field_validator("image_url")
+    @classmethod
+    def validate_image_url_length(cls, value: HttpUrl | None) -> HttpUrl | None:
+        if value is not None and len(str(value)) > 255:
+            raise ValueError("Image URL must not exceed 255 characters.")
+        return value
+
+
+class GoodImageUpdate(BaseModel):
+    image_url: HttpUrl
+
+    @field_validator("image_url")
+    @classmethod
+    def validate_image_url_length(cls, value: HttpUrl) -> HttpUrl:
+        if len(str(value)) > 255:
+            raise ValueError("Image URL must not exceed 255 characters.")
+        return value
 
 
 class UserRegister(BaseModel):
@@ -108,6 +132,16 @@ class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     user_id: int
+
+
+class UserProfile(BaseModel):
+    id: int
+    username: str
+    avatar_url: str | None
+
+
+class UserAvatarResponse(BaseModel):
+    avatar_url: str
 
 
 class ConversationCreate(BaseModel):
@@ -172,6 +206,7 @@ class ConversationSummary(BaseModel):
     good_name: str
     buyer_id: int
     seller_id: int
+    other_username: str
     created_at: datetime
     latest_message: str | None
     latest_message_at: datetime | None
@@ -356,6 +391,209 @@ def _verify_password(password: str, password_hash: str) -> bool:
         return password_hasher.verify(password, password_hash)
     except (exceptions.HashVerificationError, exceptions.UnknownHashError):
         return False
+
+
+def _insert_good(
+    good: GoodCreate,
+    seller_id: int,
+    *,
+    image_url: str | None = None,
+) -> int:
+    connection = None
+    cursor = None
+    try:
+        connection = mysql.connector.connect(**_database_config())
+        cursor = connection.cursor()
+        cursor.execute(
+            """
+            INSERT INTO goods
+                (name, seller_id, description, price, quantity, location)
+            VALUES (%s, %s, %s, %s, %s, %s)
+            """,
+            (
+                good.name,
+                seller_id,
+                good.description,
+                good.price,
+                good.quantity,
+                good.location,
+            ),
+        )
+        good_id = cursor.lastrowid
+        if good_id is None:
+            raise HTTPException(
+                status_code=500, detail="The database did not return an inserted ID."
+            )
+        if image_url is not None:
+            image_to_store = image_url
+        elif good.image_url is not None:
+            image_to_store = str(good.image_url)
+        else:
+            image_to_store = None
+        if image_to_store is not None:
+            cursor.execute(
+                "INSERT INTO goods_images (good_id, image_url) VALUES (%s, %s)",
+                (good_id, image_to_store),
+            )
+        connection.commit()
+        return good_id
+    except HTTPException:
+        if connection is not None:
+            connection.rollback()
+        raise
+    except mysql.connector.Error as error:
+        if connection is not None:
+            connection.rollback()
+        if error.errno == errorcode.ER_DUP_ENTRY:
+            raise HTTPException(
+                status_code=409,
+                detail="A record with the same unique value already exists.",
+            ) from error
+        logger.exception("MySQL good insert failed")
+        raise HTTPException(
+            status_code=503, detail="Unable to write the good to the database."
+        ) from error
+    finally:
+        try:
+            if cursor is not None:
+                cursor.close()
+        finally:
+            if connection is not None:
+                connection.close()
+
+
+def _r2_client() -> tuple[BaseClient, str]:
+    account_id = os.getenv("R2_ACCOUNT_ID", "")
+    bucket_name = os.getenv("R2_BUCKET_NAME", "")
+    access_key_id = os.getenv("R2_ACCESS_KEY_ID", "")
+    secret_access_key = os.getenv("R2_SECRET_ACCESS_KEY", "")
+    missing = [
+        name
+        for name, value in (
+            ("R2_ACCOUNT_ID", account_id),
+            ("R2_BUCKET_NAME", bucket_name),
+            ("R2_ACCESS_KEY_ID", access_key_id),
+            ("R2_SECRET_ACCESS_KEY", secret_access_key),
+        )
+        if not value
+    ]
+    if missing:
+        logger.error("R2 image upload is missing configuration: %s", ", ".join(missing))
+        raise HTTPException(
+            status_code=503, detail="Image uploads are not configured."
+        )
+    client = boto3.client(
+        "s3",
+        endpoint_url=f"https://{account_id}.r2.cloudflarestorage.com",
+        aws_access_key_id=access_key_id,
+        aws_secret_access_key=secret_access_key,
+        region_name="auto",
+    )
+    return client, bucket_name
+
+
+def _upload_r2_image(
+    image: UploadFile, object_prefix: str, image_kind: str
+) -> tuple[str, str, BaseClient, str]:
+    image.file.seek(0, os.SEEK_END)
+    image_size = image.file.tell()
+    image.file.seek(0)
+    if image_size == 0:
+        raise HTTPException(status_code=400, detail="圖片不可為空。")
+    if image_size > MAX_IMAGE_BYTES:
+        raise HTTPException(status_code=413, detail="圖片太大（上限 8MB）。")
+
+    image_bytes = image.file.read(MAX_IMAGE_BYTES + 1)
+    if len(image_bytes) > MAX_IMAGE_BYTES:
+        raise HTTPException(status_code=413, detail="圖片太大（上限 8MB）。")
+
+    if image_bytes.startswith(b"\xff\xd8\xff"):
+        extension, content_type = "jpg", "image/jpeg"
+    elif image_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
+        extension, content_type = "png", "image/png"
+    elif image_bytes.startswith((b"GIF87a", b"GIF89a")):
+        extension, content_type = "gif", "image/gif"
+    elif (
+        len(image_bytes) >= 12
+        and image_bytes[:4] == b"RIFF"
+        and image_bytes[8:12] == b"WEBP"
+    ):
+        extension, content_type = "webp", "image/webp"
+    else:
+        raise HTTPException(
+            status_code=400,
+            detail="只接受有效的 JPG、PNG、WebP 或 GIF 圖片。",
+        )
+
+    client, bucket_name = _r2_client()
+    object_key = f"{object_prefix}/{uuid4().hex}.{extension}"
+    try:
+        client.put_object(
+            Bucket=bucket_name,
+            Key=object_key,
+            Body=image_bytes,
+            ContentType=content_type,
+            CacheControl="public, max-age=31536000, immutable",
+        )
+    except (BotoCoreError, ClientError) as error:
+        logger.exception("R2 %s image upload failed", image_kind)
+        raise HTTPException(
+            status_code=503, detail=f"Unable to upload the {image_kind} image."
+        ) from error
+    return (
+        object_key,
+        f"{R2_PUBLIC_BASE_URL}/{object_key}",
+        client,
+        bucket_name,
+    )
+
+
+def _upload_product_image(image: UploadFile) -> tuple[str, str, BaseClient, str]:
+    return _upload_r2_image(image, "goods", "product")
+
+
+def _upload_avatar_image(image: UploadFile) -> tuple[str, str, BaseClient, str]:
+    return _upload_r2_image(image, "avatars", "avatar")
+
+
+def _replace_good_image(good_id: int, seller_id: int, image_url: HttpUrl) -> None:
+    connection = None
+    cursor = None
+    try:
+        connection = mysql.connector.connect(**_database_config())
+        cursor = connection.cursor(dictionary=True)
+        cursor.execute("SELECT seller_id FROM goods WHERE id = %s", (good_id,))
+        good = cursor.fetchone()
+        if good is None:
+            raise HTTPException(status_code=404, detail="Good not found.")
+        if good["seller_id"] != seller_id:
+            raise HTTPException(
+                status_code=403, detail="You can only update images for your own goods."
+            )
+        cursor.execute("DELETE FROM goods_images WHERE good_id = %s", (good_id,))
+        cursor.execute(
+            "INSERT INTO goods_images (good_id, image_url) VALUES (%s, %s)",
+            (good_id, str(image_url)),
+        )
+        connection.commit()
+    except HTTPException:
+        if connection is not None:
+            connection.rollback()
+        raise
+    except mysql.connector.Error as error:
+        if connection is not None:
+            connection.rollback()
+        logger.exception("MySQL good image update failed")
+        raise HTTPException(
+            status_code=503, detail="Unable to update the product image."
+        ) from error
+    finally:
+        try:
+            if cursor is not None:
+                cursor.close()
+        finally:
+            if connection is not None:
+                connection.close()
 
 
 def _create_access_token(user_id: int) -> str:
@@ -855,26 +1093,89 @@ def login(credentials: LoginRequest) -> TokenResponse:
     )
 
 
+@app.get("/users/me", response_model=UserProfile)
+def get_current_user_profile(
+    user_id: int = Depends(get_current_user_id),
+) -> UserProfile:
+    rows = _query_database(
+        "SELECT id, username, avatar_url FROM users WHERE id = %s",
+        (user_id,),
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail="User not found.")
+
+    profile = UserProfile.model_validate(rows[0])
+    if profile.avatar_url:
+        profile.avatar_url = _public_image_url(profile.avatar_url)
+    return profile
+
+
+@app.put("/users/me/avatar", response_model=UserAvatarResponse)
+def update_current_user_avatar(
+    image: UploadFile = File(...),
+    user_id: int = Depends(get_current_user_id),
+) -> UserAvatarResponse:
+    object_key, image_url, client, bucket_name = _upload_avatar_image(image)
+    try:
+        affected_rows = _execute_database(
+            "UPDATE users SET avatar_url = %s WHERE id = %s",
+            (image_url, user_id),
+        )
+        if affected_rows == 0:
+            raise HTTPException(status_code=404, detail="User not found.")
+    except HTTPException:
+        try:
+            client.delete_object(Bucket=bucket_name, Key=object_key)
+        except (BotoCoreError, ClientError):
+            logger.exception("Unable to clean up uploaded avatar %s", object_key)
+        raise
+    return UserAvatarResponse(avatar_url=image_url)
+
+
 @app.post("/goods", status_code=201)
 def create_good(
     good: GoodCreate,
     seller_id: int = Depends(get_current_user_id),
 ) -> dict[str, int]:
-    good_id = _insert_database(
-        """
-        INSERT INTO goods
-            (name, seller_id, description, price, quantity, location)
-        VALUES (%s, %s, %s, %s, %s, %s)
-        """,
-        (
-            good.name,
-            seller_id,
-            good.description,
-            good.price,
-            good.quantity,
-            good.location,
-        ),
+    return {"id": _insert_good(good, seller_id)}
+
+
+@app.post("/goods/with-image", status_code=201)
+def create_good_with_image(
+    name: str = Form(min_length=1, max_length=100),
+    description: str | None = Form(default=None),
+    price: Decimal = Form(gt=0, max_digits=10, decimal_places=2),
+    quantity: int = Form(default=1, ge=1),
+    location: str = Form(min_length=1, max_length=100),
+    image: UploadFile = File(...),
+    seller_id: int = Depends(get_current_user_id),
+) -> dict[str, int]:
+    good = GoodCreate(
+        name=name,
+        description=description,
+        price=price,
+        quantity=quantity,
+        location=location,
     )
+    object_key, image_url, client, bucket_name = _upload_product_image(image)
+    try:
+        good_id = _insert_good(good, seller_id, image_url=image_url)
+    except HTTPException:
+        try:
+            client.delete_object(Bucket=bucket_name, Key=object_key)
+        except (BotoCoreError, ClientError):
+            logger.exception("Unable to clean up uploaded R2 image %s", object_key)
+        raise
+    return {"id": good_id}
+
+
+@app.put("/goods/{good_id}/image")
+def replace_good_image(
+    good_id: int,
+    image: GoodImageUpdate,
+    seller_id: int = Depends(get_current_user_id),
+) -> dict[str, int]:
+    _replace_good_image(good_id, seller_id, image.image_url)
     return {"id": good_id}
 
 
@@ -1002,6 +1303,9 @@ def get_conversations(
         """
         SELECT conversations.id, conversations.good_id, conversations.good_name,
                conversations.buyer_id, conversations.seller_id,
+               CASE WHEN conversations.buyer_id = %s
+                    THEN seller_user.username ELSE buyer_user.username
+               END AS other_username,
                conversations.created_at,
                (
                    SELECT messages.content
@@ -1025,12 +1329,15 @@ def get_conversations(
                      AND messages.is_read = FALSE
                ) AS unread_count
         FROM conversations
+        JOIN users AS buyer_user ON buyer_user.id = conversations.buyer_id
+        JOIN users AS seller_user ON seller_user.id = conversations.seller_id
         WHERE conversations.buyer_id = %s OR conversations.seller_id = %s
         ORDER BY latest_message_at DESC, conversations.created_at DESC,
                  conversations.id DESC
         LIMIT %s OFFSET %s
         """,
         (
+            user_id,
             user_id,
             user_id,
             user_id,
