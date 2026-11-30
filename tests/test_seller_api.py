@@ -1,13 +1,23 @@
+import io
 import os
 import unittest
 from decimal import Decimal
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from marketplace_api import main
 
 SECRET = "test-secret-with-at-least-32-characters"
+
+
+def photo_with_camera_info() -> bytes:
+    exif = Image.Exif()
+    exif[0x010F] = "SECRET-CAMERA"
+    output = io.BytesIO()
+    Image.new("RGB", (8, 8), "red").save(output, format="JPEG", exif=exif.tobytes())
+    return output.getvalue()
 
 
 class SellerApiTests(unittest.TestCase):
@@ -116,19 +126,60 @@ class SellerApiTests(unittest.TestCase):
                 "/seller/draft",
                 headers=self.auth(),
                 data={"text": "檯燈 100元", "use_ai": "true"},
-                files={"image": ("a.png", b"x", "image/png")},
+                files={"image": ("a.jpg", photo_with_camera_info(), "image/jpeg")},
             )
             photo_only = self.client.post(
                 "/seller/draft",
                 headers=self.auth(),
                 data={"use_ai": "true"},
-                files={"image": ("a.png", b"x", "image/png")},
+                files={"image": ("a.jpg", photo_with_camera_info(), "image/jpeg")},
             )
         self.assertEqual(with_text.status_code, 200)
         self.assertTrue(with_text.json()["ai_failed"])
         self.assertEqual(with_text.json()["source"], "rules")
         self.assertIn("照片沒有被辨識", with_text.json()["note"])
         self.assertEqual(photo_only.status_code, 502)
+
+    def test_draft_removes_camera_info_before_calling_ai(self) -> None:
+        env = {"AUTH_TOKEN_SECRET": SECRET, "OPENAI_API_KEY": "test-key"}
+        with (
+            patch.dict(os.environ, env),
+            patch.object(main, "_query_database", return_value=[{"id": 7}]),
+            patch.object(main.ai_limit, "acquire", return_value=0),
+            patch.object(
+                main.seller_tools, "_call_openai_vision", return_value={"name": "檯燈"}
+            ) as call,
+        ):
+            response = self.client.post(
+                "/seller/draft",
+                headers=self.auth(),
+                data={"use_ai": "true"},
+                files={"image": ("a.jpg", photo_with_camera_info(), "image/jpeg")},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        sent = call.call_args.args[0]
+        self.assertNotIn(b"SECRET-CAMERA", sent)
+        self.assertEqual(Image.open(io.BytesIO(sent)).size, (8, 8))
+
+    def test_draft_rejects_damaged_photo_without_using_quota(self) -> None:
+        env = {"AUTH_TOKEN_SECRET": SECRET, "OPENAI_API_KEY": "test-key"}
+        with (
+            patch.dict(os.environ, env),
+            patch.object(main, "_query_database", return_value=[{"id": 7}]),
+            patch.object(main.ai_limit, "acquire") as acquire,
+            patch.object(main.seller_tools, "_call_openai_vision") as call,
+        ):
+            response = self.client.post(
+                "/seller/draft",
+                headers=self.auth(),
+                data={"text": "檯燈", "use_ai": "true"},
+                files={"image": ("a.png", b"broken", "image/png")},
+            )
+
+        self.assertEqual(response.status_code, 400)
+        acquire.assert_not_called()
+        call.assert_not_called()
 
     def test_create_good_passes_cleaned_tags(self) -> None:
         with (

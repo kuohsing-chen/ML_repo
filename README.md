@@ -56,7 +56,8 @@ AI 產生的名稱與描述：
 | 同意 | 勾選同意後才送出文字或圖片 |
 | 人工確認 | AI 只產生草稿，賣家確認後才刊登 |
 | 存取控制 | 登入後才能使用 AI，每人每分鐘預設最多 10 次 |
-| 服務故障 | 文字搜尋與文字上架改用規則式流程（文字搜尋目前不會特別提示），圖片功能顯示錯誤訊息 |
+| 服務故障 | 文字搜尋與文字上架改用規則式流程並告知使用者，圖片功能顯示錯誤訊息 |
+| 照片隱私 | 照片公開或送到 AI 服務前，移除拍攝位置等中繼資料 |
 
 ### 回應時間
 
@@ -143,7 +144,7 @@ AI 功能需要另外設定 `OPENAI_API_KEY`、`OPENAI_BASE_URL` 和 `OPENAI_MOD
 PYTHONPATH=src/backend/python uv run python -m unittest discover -s tests -v
 ```
 
-目前有 95 項自動測試，使用 mock，不需要資料庫或任何密鑰。GitHub Actions 會在每個 pull request 和推送到 `main` 時執行。
+目前有 110 項自動測試，使用 mock，不需要資料庫或任何密鑰。GitHub Actions 會在每個 pull request 和推送到 `main` 時執行。
 
 ## 專案目錄
 

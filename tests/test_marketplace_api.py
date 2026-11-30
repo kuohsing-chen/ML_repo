@@ -1,3 +1,4 @@
+import io
 import os
 import unittest
 from datetime import datetime
@@ -5,8 +6,15 @@ from decimal import Decimal
 from unittest.mock import Mock, patch
 
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from marketplace_api import main
+
+
+def png_bytes(**options) -> bytes:
+    output = io.BytesIO()
+    Image.new("RGB", (8, 8), "red").save(output, format="PNG", **options)
+    return output.getvalue()
 
 
 class GoodsApiTests(unittest.TestCase):
@@ -237,7 +245,9 @@ class GoodsApiTests(unittest.TestCase):
 
     def test_uploaded_image_and_good_are_created_for_authenticated_seller(self) -> None:
         secret = "test-secret-with-at-least-32-characters"
-        image_bytes = b"\x89PNG\r\n\x1a\nvalid-test-png"
+        exif = Image.Exif()
+        exif[0x010F] = "SECRET-CAMERA"
+        image_bytes = png_bytes(exif=exif.tobytes())
         storage = Mock()
         with (
             patch.dict(
@@ -280,7 +290,10 @@ class GoodsApiTests(unittest.TestCase):
         storage.put_object.assert_called_once()
         upload = storage.put_object.call_args.kwargs
         self.assertEqual(upload["Bucket"], "marketplace")
-        self.assertEqual(upload["Body"], image_bytes)
+        # 公開的檔案不能帶有拍攝資訊。
+        self.assertIn(b"SECRET-CAMERA", image_bytes)
+        self.assertNotIn(b"SECRET-CAMERA", upload["Body"])
+        self.assertEqual(Image.open(io.BytesIO(upload["Body"])).size, (8, 8))
         self.assertEqual(upload["ContentType"], "image/png")
         args, kwargs = insert_good.call_args
         self.assertEqual(args[0].name, "Book")
@@ -350,6 +363,26 @@ class GoodsApiTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 400)
         r2_client.assert_not_called()
+
+    def test_damaged_image_is_not_uploaded(self) -> None:
+        secret = "test-secret-with-at-least-32-characters"
+        storage = Mock()
+        with (
+            patch.dict(os.environ, {"AUTH_TOKEN_SECRET": secret}),
+            patch.object(main, "_query_database", return_value=[{"id": 7}]),
+            patch.object(main, "_r2_client", return_value=(storage, "marketplace")),
+            patch.object(main, "_execute_database") as execute,
+        ):
+            token = main._create_access_token(7)
+            response = self.client.put(
+                "/users/me/avatar",
+                headers={"Authorization": f"Bearer {token}"},
+                files={"image": ("avatar.png", b"\x89PNG\r\n\x1a\nbroken", "image/png")},
+            )
+
+        self.assertEqual(response.status_code, 400)
+        storage.put_object.assert_not_called()
+        execute.assert_not_called()
 
     def test_uploaded_image_requires_r2_backend_configuration(self) -> None:
         secret = "test-secret-with-at-least-32-characters"
@@ -500,7 +533,7 @@ class GoodsApiTests(unittest.TestCase):
             response = self.client.put(
                 "/users/me/avatar",
                 headers={"Authorization": f"Bearer {token}"},
-                files={"image": ("avatar.png", b"\x89PNG\r\n\x1a\n", "image/png")},
+                files={"image": ("avatar.png", png_bytes(), "image/png")},
             )
 
         self.assertEqual(response.status_code, 200)

@@ -284,7 +284,8 @@ def parse_intent(query: str, *, use_ai: bool = False) -> dict[str, object]:
         intent = _merge_ai(base, _call_openai(f"買家說：{raw}"), "ai")
     except (OSError, URLError, ValueError, KeyError, TypeError) as error:
         logger.warning("AI intent parsing failed; using rule parser: %s", error)
-        return base
+        # 不寫入快取，下次搜尋會再試一次 AI。
+        return {**base, "ai_failed": True}
     with _AI_CACHE_LOCK:
         _AI_CACHE[raw] = intent
         _AI_CACHE.move_to_end(raw)
