@@ -1,13 +1,23 @@
+import io
 import unittest
 from datetime import datetime
 from decimal import Decimal
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from marketplace_api import main
 from marketplace_api import smart_search
 from marketplace_api.smart_search import cn_to_number, rank_goods, rule_intent
+
+
+def photo_with_camera_info() -> bytes:
+    exif = Image.Exif()
+    exif[0x010F] = "SECRET-CAMERA"
+    output = io.BytesIO()
+    Image.new("RGB", (8, 8), "red").save(output, format="JPEG", exif=exif.tobytes())
+    return output.getvalue()
 
 
 def make_good(
@@ -65,6 +75,10 @@ class SmartSearchUnitTests(unittest.TestCase):
         self.assertEqual(without_consent["source"], "rules")
         self.assertEqual(intent["source"], "rules")
         self.assertEqual(intent["terms"], ["乾燥機"])
+        self.assertTrue(intent["ai_failed"])
+        self.assertNotIn("ai_failed", without_consent)
+        # 失敗結果不快取，下次仍會重試。
+        self.assertNotIn(intent["raw"], smart_search._AI_CACHE)
 
     def test_synonyms_and_category_content_matching(self) -> None:
         goods = [
@@ -202,6 +216,25 @@ class SmartSearchApiTests(unittest.TestCase):
         self.assertIn("改用一般搜尋", response.json()["notice"])
         parse.assert_called_once_with("除濕機", use_ai=False)
 
+    def test_text_search_tells_user_when_ai_fails(self) -> None:
+        main.app.dependency_overrides[main.get_optional_user_id] = lambda: 7
+        self.addCleanup(main.app.dependency_overrides.clear)
+        smart_search._AI_CACHE.clear()
+        main.ai_limit.reset()
+        self.addCleanup(main.ai_limit.reset)
+        with (
+            patch.dict("os.environ", {"OPENAI_API_KEY": "test-key"}),
+            patch.object(smart_search, "_call_openai", side_effect=OSError("timeout")),
+            patch.object(main, "_query_database", return_value=[]),
+        ):
+            failed = self.client.get("/search?q=除濕機&use_ai=true")
+            plain = self.client.get("/search?q=除濕機")
+
+        self.assertEqual(failed.status_code, 200)
+        self.assertIn("AI 暫時無法使用", failed.json()["notice"])
+        self.assertEqual(failed.json()["intent"]["source"], "rules")
+        self.assertNotIn("notice", plain.json())
+
     def test_cached_or_empty_query_does_not_need_ai_call(self) -> None:
         smart_search._AI_CACHE.clear()
         self.addCleanup(smart_search._AI_CACHE.clear)
@@ -221,11 +254,47 @@ class SmartSearchApiTests(unittest.TestCase):
             response = self.client.post(
                 "/search/image",
                 data={"use_ai": "true"},
-                files={"image": ("item.png", b"image", "image/png")},
+                files={"image": ("item.jpg", photo_with_camera_info(), "image/jpeg")},
             )
 
         self.assertEqual(response.status_code, 429)
         self.assertEqual(response.headers["retry-after"], "12")
+        parse.assert_not_called()
+
+    def test_image_search_removes_camera_info_before_calling_ai(self) -> None:
+        self.sign_in()
+        with (
+            patch.dict("os.environ", {"OPENAI_API_KEY": "test-key"}),
+            patch.object(main.ai_limit, "acquire", return_value=0),
+            patch.object(main, "parse_image_intent", return_value=rule_intent("除濕機")) as parse,
+            patch.object(main, "_query_database", return_value=[]),
+        ):
+            response = self.client.post(
+                "/search/image",
+                data={"use_ai": "true"},
+                files={"image": ("item.jpg", photo_with_camera_info(), "image/jpeg")},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        sent = parse.call_args.args[0]
+        self.assertNotIn(b"SECRET-CAMERA", sent)
+        self.assertEqual(Image.open(io.BytesIO(sent)).size, (8, 8))
+
+    def test_image_search_rejects_damaged_photo_without_using_quota(self) -> None:
+        self.sign_in()
+        with (
+            patch.dict("os.environ", {"OPENAI_API_KEY": "test-key"}),
+            patch.object(main.ai_limit, "acquire") as acquire,
+            patch.object(main, "parse_image_intent") as parse,
+        ):
+            response = self.client.post(
+                "/search/image",
+                data={"use_ai": "true"},
+                files={"image": ("item.png", b"broken", "image/png")},
+            )
+
+        self.assertEqual(response.status_code, 400)
+        acquire.assert_not_called()
         parse.assert_not_called()
 
     def test_image_search_requires_ai_key(self) -> None:

@@ -19,7 +19,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, HttpUrl, field_validator
 from pwdlib import PasswordHash, exceptions
 
-from . import ai_limit, seller_tools
+from . import ai_limit, image_privacy, seller_tools
 from .smart_search import (
     DORM_LIST,
     ai_available,
@@ -558,6 +558,14 @@ def _r2_client() -> tuple[BaseClient, str]:
     return client, bucket_name
 
 
+def _strip_photo_metadata(image_bytes: bytes) -> bytes:
+    """照片公開或送到 AI 服務前，移除拍攝位置等資訊。"""
+    try:
+        return image_privacy.strip_metadata(image_bytes)
+    except image_privacy.InvalidImageError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+
 def _upload_r2_image(
     image: UploadFile, object_prefix: str, image_kind: str
 ) -> tuple[str, str, BaseClient, str]:
@@ -592,6 +600,7 @@ def _upload_r2_image(
         )
 
     client, bucket_name = _r2_client()
+    image_bytes = _strip_photo_metadata(image_bytes)
     object_key = f"{object_prefix}/{uuid4().hex}.{extension}"
     try:
         client.put_object(
@@ -953,8 +962,9 @@ def smart_search(
     selected_badges = [value for value in badge.split(",") if value in badge_options]
     # 文字搜尋超過上限時不擋搜尋，改用規則式並告知使用者。
     over_limit = bool(use_ai and needs_ai_call(q) and ai_limit.acquire(user_id))
+    intent = parse_intent(q, use_ai=use_ai and not over_limit)
     response = _search_response(
-        parse_intent(q, use_ai=use_ai and not over_limit),
+        intent,
         location=location,
         sort=selected_sort,
         badges=selected_badges,
@@ -964,6 +974,8 @@ def smart_search(
     )
     if over_limit:
         response["notice"] = "AI 使用太頻繁，本次改用一般搜尋，請稍後再試。"
+    elif intent.get("ai_failed"):
+        response["notice"] = "AI 暫時無法使用，本次改用一般搜尋。"
     return response
 
 
@@ -1007,9 +1019,11 @@ def smart_image_search(
             status_code=422,
             detail="min_price cannot be greater than max_price.",
         )
+    # 先檢查照片，無法讀取的檔案不佔用 AI 次數。
+    photo = _strip_photo_metadata(image.file.read())
     _require_ai_quota(user_id)
     try:
-        intent = parse_image_intent(image.file.read(), image.content_type, text)
+        intent = parse_image_intent(photo, image.content_type, text)
     except (OSError, ValueError, KeyError) as error:
         logger.exception("Image search intent parsing failed")
         raise HTTPException(status_code=502, detail="圖片辨識服務目前無法使用。") from error
@@ -1298,11 +1312,13 @@ def seller_draft(
             raise HTTPException(status_code=413, detail="圖片太大（上限 8MB）。")
         mime = image.content_type
     wants_ai = use_ai and seller_tools.ai_available()
+    # 只有要送給 AI 的照片需要處理。
+    photo = _strip_photo_metadata(image_bytes) if wants_ai and image_bytes else None
     if wants_ai and (image_bytes or text.strip()):
         _require_ai_quota(seller_id)
     draft = seller_tools.draft_listing(
         text=text,
-        image=image_bytes if wants_ai else None,
+        image=photo,
         mime=mime,
         use_ai=wants_ai,
     )

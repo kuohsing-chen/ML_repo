@@ -337,7 +337,7 @@ function skeletonCard() {
   return node;
 }
 
-function renderIntent(intent, query) {
+function renderIntent(intent, query, notice) {
   const box = $("intent");
   box.replaceChildren();
   const hasInfo =
@@ -350,7 +350,11 @@ function renderIntent(intent, query) {
     return;
   }
   box.hidden = false;
-  box.append(element("b", "", "🤖 我理解你想找："));
+  // 只有 AI 解讀的結果才標示機器人，規則式搜尋如實呈現。
+  const fromAi = intent.source === "ai" || intent.source === "ai-image";
+  box.append(
+    element("b", "", fromAi ? "🤖 我理解你想找：" : "🔎 搜尋條件："),
+  );
   if (intent.summary) box.append(document.createTextNode(intent.summary));
 
   const tags = element("div", "tags");
@@ -386,6 +390,8 @@ function renderIntent(intent, query) {
       element("div", "src", `也一併搜尋相近的：${intent.synonyms.join("、")}`),
     );
   }
+  // 提示訊息很快消失，搜尋摘要也保留一份。
+  if (notice) box.append(element("div", "src", notice));
 }
 
 const PART_LABEL = {
@@ -517,7 +523,7 @@ function card(good) {
 }
 
 function render(data) {
-  renderIntent(data.intent, data.query);
+  renderIntent(data.intent, data.query, data.notice);
   $("results").replaceChildren();
   if (!data.total) {
     $("count").textContent = "";
