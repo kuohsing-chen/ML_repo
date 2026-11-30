@@ -1,3 +1,4 @@
+import base64
 import io
 import os
 import unittest
@@ -180,6 +181,92 @@ class SellerApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         acquire.assert_not_called()
         call.assert_not_called()
+
+    def post_room(self, *, use_ai: str = "true", photo: bytes | None = None):
+        return self.client.post(
+            "/seller/move-out",
+            headers=self.auth(),
+            data={"use_ai": use_ai},
+            files={"image": ("room.jpg", photo or photo_with_camera_info(), "image/jpeg")},
+        )
+
+    def test_move_out_requires_login(self) -> None:
+        response = self.client.post(
+            "/seller/move-out",
+            data={"use_ai": "true"},
+            files={"image": ("room.jpg", b"x", "image/jpeg")},
+        )
+        self.assertEqual(response.status_code, 401)
+
+    def test_move_out_requires_ai_key_and_consent(self) -> None:
+        with (
+            patch.dict(os.environ, {"AUTH_TOKEN_SECRET": SECRET}, clear=True),
+            patch.object(main, "_query_database", return_value=[{"id": 7}]),
+            patch.object(main.ai_limit, "acquire") as acquire,
+            patch.object(main.seller_tools, "chat_json") as call,
+        ):
+            without_key = self.post_room()
+            os.environ["OPENAI_API_KEY"] = "test-key"
+            without_consent = self.post_room(use_ai="false")
+
+        self.assertEqual(without_key.status_code, 501)
+        self.assertEqual(without_consent.status_code, 400)
+        acquire.assert_not_called()
+        call.assert_not_called()
+
+    def test_move_out_lists_items_and_removes_camera_info(self) -> None:
+        env = {"AUTH_TOKEN_SECRET": SECRET, "OPENAI_API_KEY": "test-key"}
+        reply = {"items": [{"name": "桌上型電風扇", "category": "電風扇", "position": "桌面左側"}]}
+        with (
+            patch.dict(os.environ, env),
+            patch.object(main, "_query_database", return_value=[{"id": 7}]),
+            patch.object(main.ai_limit, "acquire", return_value=0) as acquire,
+            patch.object(main.seller_tools, "chat_json", return_value=reply) as call,
+            patch.object(main, "_insert_database") as insert,
+        ):
+            response = self.post_room()
+
+        self.assertEqual(response.status_code, 200)
+        [item] = response.json()["items"]
+        self.assertEqual(item["position"], "桌面左側")
+        self.assertGreater(item["suggested_price"], 0)
+        self.assertIn("宿舍退宿", item["tags"])
+        url = call.call_args.args[1][1]["image_url"]["url"]
+        sent = base64.b64decode(url.split(",", 1)[1])
+        self.assertNotIn(b"SECRET-CAMERA", sent)
+        acquire.assert_called_once_with(7)
+        insert.assert_not_called()
+
+    def test_move_out_over_limit_or_damaged_photo_does_not_call_ai(self) -> None:
+        env = {"AUTH_TOKEN_SECRET": SECRET, "OPENAI_API_KEY": "test-key"}
+        with (
+            patch.dict(os.environ, env),
+            patch.object(main, "_query_database", return_value=[{"id": 7}]),
+            patch.object(main.ai_limit, "acquire", return_value=20) as acquire,
+            patch.object(main.seller_tools, "chat_json") as call,
+        ):
+            damaged = self.post_room(photo=b"broken")
+            acquire.assert_not_called()
+            limited = self.post_room()
+
+        self.assertEqual(damaged.status_code, 400)
+        self.assertEqual(limited.status_code, 429)
+        call.assert_not_called()
+
+    def test_move_out_reports_ai_failure(self) -> None:
+        env = {"AUTH_TOKEN_SECRET": SECRET, "OPENAI_API_KEY": "test-key"}
+        with (
+            patch.dict(os.environ, env),
+            patch.object(main, "_query_database", return_value=[{"id": 7}]),
+            patch.object(main.ai_limit, "acquire", return_value=0),
+        ):
+            with patch.object(main.seller_tools, "chat_json", side_effect=OSError("down")):
+                down = self.post_room()
+            with patch.object(main.seller_tools, "chat_json", return_value={"oops": 1}):
+                malformed = self.post_room()
+
+        self.assertEqual(down.status_code, 502)
+        self.assertEqual(malformed.status_code, 502)
 
     def test_create_good_passes_cleaned_tags(self) -> None:
         with (
