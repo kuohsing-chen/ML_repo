@@ -171,6 +171,7 @@ async function submitGood(event) {
     form.reset();
     syncTagPicker();
     $("draftResult").hidden = true;
+    markMoveOutListed(responseBody.id, payload.location);
   } catch (error) {
     const detail =
       error instanceof TypeError
@@ -353,6 +354,8 @@ function fillIfEmpty(name, value) {
 let draftedPrice = "";
 
 function applyDraft(draft) {
+  // 表單換成另一件商品，不再算作盤點清單裡的那一項。
+  activeMoveOutItem = null;
   fillIfEmpty("name", draft.name);
   fillIfEmpty("description", draft.description);
   const priceField = form.elements.price;
@@ -477,8 +480,194 @@ async function loadSearchConfig() {
     }
     aiEnabled = Boolean(config.aiEnabled);
     $("draftConsentRow").hidden = !aiEnabled;
+    $("moveOutCard").hidden = !aiEnabled;
   } catch {
     // 設定載入失敗不影響手動刊登。
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 退宿盤點：房間照片 → 可轉售物品清單 → 逐件帶到刊登表單
+// ---------------------------------------------------------------------------
+const MOVE_OUT_MAX_SIDE = 2048;
+let moveOutItems = [];
+// 目前帶到刊登表單的清單項目；刊登成功後標記為已上架。
+let activeMoveOutItem = null;
+
+function setMoveOutMessage(text, kind) {
+  const node = $("moveOutMessage");
+  node.textContent = text;
+  node.className = `form-message ${kind}`;
+  node.hidden = false;
+}
+
+// 全景照常超過大小上限，AI 也用不到原始解析度，上傳前先縮小。
+async function shrinkPhoto(file) {
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+  } catch {
+    throw new Error("無法讀取這張圖片，請換一張。");
+  }
+  const scale = Math.min(1, MOVE_OUT_MAX_SIDE / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  const context = canvas.getContext("2d");
+  context.fillStyle = "#fff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
+  if (!blob) throw new Error("無法處理這張圖片，請換一張。");
+  return new File([blob], "room.jpg", { type: "image/jpeg" });
+}
+
+function priceText(item) {
+  const estimate = item.price_estimate;
+  return estimate
+    ? `估算 NT$${estimate.low}–${estimate.high}`
+    : "沒有參考價，請自行定價";
+}
+
+function renderMoveOut() {
+  const priced = moveOutItems.filter((item) => item.price_estimate);
+  const sum = (key) => priced.reduce((total, item) => total + item.price_estimate[key], 0);
+  const unpriced = moveOutItems.length - priced.length;
+  $("moveOutTotal").textContent =
+    `清單共 ${moveOutItems.length} 件。` +
+    (priced.length
+      ? `其中 ${priced.length} 件有參考價，估算可回收 NT$${sum("low")}–${sum("high")}` +
+        "（價目表估算，假設用約 1 年、一般狀況，僅供參考）。"
+      : "") +
+    (unpriced ? `${unpriced} 件沒有參考價，未計入金額。` : "");
+
+  const list = $("moveOutList");
+  list.replaceChildren();
+  for (const item of moveOutItems) {
+    const row = document.createElement("li");
+    row.className = item.listedId ? "move-out-item listed" : "move-out-item";
+    const info = document.createElement("div");
+    const name = document.createElement("strong");
+    name.textContent = item.name;
+    const detail = document.createElement("small");
+    detail.textContent = [item.position, priceText(item)].filter(Boolean).join(" · ");
+    info.append(name, detail);
+    const actions = document.createElement("div");
+    actions.className = "seller-actions";
+    if (item.listedId) {
+      const done = document.createElement("span");
+      done.textContent = `✅ 已上架（編號 ${item.listedId}）`;
+      actions.append(done);
+    } else {
+      const use = document.createElement("button");
+      use.type = "button";
+      use.className = "seller-primary";
+      use.textContent = "上架這件";
+      use.addEventListener("click", () => useMoveOutItem(item));
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "seller-secondary";
+      remove.textContent = "移除";
+      remove.setAttribute("aria-label", `從清單移除：${item.name}`);
+      remove.addEventListener("click", () => {
+        moveOutItems = moveOutItems.filter((other) => other !== item);
+        if (activeMoveOutItem === item) activeMoveOutItem = null;
+        renderMoveOut();
+      });
+      actions.append(use, remove);
+    }
+    row.append(info, actions);
+    list.append(row);
+  }
+}
+
+function useMoveOutItem(item) {
+  // 面交地點通常相同，換下一件時保留；其他欄位和圖片清空，避免沿用上一件。
+  const location = form.elements.location.value;
+  form.reset();
+  carriedImage = null;
+  form.elements.location.value = location;
+  form.elements.name.value = item.name;
+  form.elements.description.value = item.description;
+  form.elements.price.value = item.suggested_price ?? "";
+  draftedPrice = form.elements.price.value;
+  setTags(item.tags || []);
+  $("draftResult").hidden = true;
+  activeMoveOutItem = item;
+  setMessage(
+    `已帶入「${item.name}」。請確認售價、單獨拍這件物品的照片後刊登。`,
+    "success",
+  );
+  form.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function markMoveOutListed(goodId, location) {
+  if (!activeMoveOutItem) return;
+  activeMoveOutItem.listedId = goodId;
+  activeMoveOutItem = null;
+  form.elements.location.value = location;
+  renderMoveOut();
+}
+
+async function requestMoveOut() {
+  const token = getAccessToken();
+  if (!token) {
+    $("loginRequired").hidden = false;
+    updateLoginLink("moveOutCard");
+    setMoveOutMessage("請先登入後再使用退宿盤點。", "error");
+    return;
+  }
+  const [image] = $("moveOutImage").files;
+  if (!image) {
+    setMoveOutMessage("請先選擇一張房間照片。", "error");
+    return;
+  }
+  if (!$("moveOutConsent").checked) {
+    setMoveOutMessage("請先勾選同意將照片送到 AI 服務辨識。", "error");
+    return;
+  }
+
+  const button = $("moveOutButton");
+  button.disabled = true;
+  button.textContent = "盤點中…";
+  $("moveOutMessage").hidden = true;
+  try {
+    const body = new FormData();
+    body.append("use_ai", "true");
+    body.append("image", await shrinkPhoto(image));
+    const response = await fetch(`${validateApiUrl()}/seller/move-out`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      body,
+    });
+    let payload;
+    try {
+      payload = await response.json();
+    } catch {
+      throw new Error("伺服器回應格式錯誤，請稍後再試。");
+    }
+    if (!response.ok) throw new Error(formatApiError(response, payload));
+    moveOutItems = payload.items;
+    activeMoveOutItem = null;
+    $("moveOutResult").hidden = !moveOutItems.length;
+    renderMoveOut();
+    setMoveOutMessage(
+      moveOutItems.length
+        ? "盤點完成，請確認清單。"
+        : "這張照片沒有找到可以轉售的物品，請換個角度或拍近一點。",
+      moveOutItems.length ? "success" : "error",
+    );
+  } catch (error) {
+    setMoveOutMessage(
+      error instanceof TypeError
+        ? "無法連線到 FastAPI，請確認服務狀態、網址與 CORS 設定。"
+        : error.message || "盤點失敗，請稍後再試。",
+      "error",
+    );
+  } finally {
+    button.disabled = false;
+    button.textContent = "開始盤點";
   }
 }
 
@@ -513,5 +702,6 @@ if (SpeechRecognitionApi) {
 buildTagPicker();
 $("draftImage").addEventListener("change", carryDraftImage);
 $("draftButton").addEventListener("click", requestDraft);
+$("moveOutButton").addEventListener("click", requestMoveOut);
 loadSearchConfig();
 $("apiUrl").addEventListener("change", loadSearchConfig);

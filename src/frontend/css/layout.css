@@ -1096,6 +1096,45 @@ main.wrap {
   padding: 0;
 }
 
+.move-out-list {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.move-out-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--c-line);
+  border-radius: var(--radius-sm);
+  background: var(--c-surface);
+  font-size: 14px;
+}
+
+.move-out-item small,
+.move-out-note {
+  color: var(--c-muted);
+  font-size: 12px;
+}
+
+.move-out-item small {
+  display: block;
+}
+
+.move-out-item .seller-actions {
+  margin: 0;
+}
+
+.move-out-item.listed {
+  background: var(--c-primary-soft);
+}
+
 .tag-picker {
   display: flex;
   flex-wrap: wrap;

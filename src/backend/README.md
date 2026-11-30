@@ -32,6 +32,7 @@
 | `POST` | `/goods/with-image` | 上傳圖片至 R2 並新增商品（multipart） |
 | `PUT` | `/goods/{good_id}/image` | 商品賣家更換商品圖片網址 |
 | `POST` | `/seller/draft` | 拍－說－上架：依照片與文字產生上架草稿（不寫入資料庫；`use_ai=true` 才送出照片） |
+| `POST` | `/seller/move-out` | 退宿盤點：辨識房間照片中可轉售的物品（multipart `image` 與 `use_ai=true`；不儲存照片、不寫入資料庫） |
 | `GET` | `/seller/goods` | 登入賣家自己的商品，附上架天數與降價建議 |
 | `PATCH` | `/seller/goods/{good_id}` | 調整售價、切換「急售」標籤、上架/下架、修改描述 |
 | `GET` | `/seller/impact` | 賣家已完成循環件數與估算減碳量 |
@@ -56,7 +57,7 @@ Authorization: Bearer <access_token>
 
 `POST /goods/with-image` 同樣需要登入，表單包含 `name`、`price`、`location`、選填的 `description`、`quantity` 和 `image` 檔案。圖片限 JPG、PNG、WebP、GIF 且不超過 8 MB；FastAPI 會驗證圖片簽名，再上傳到 Cloudflare R2。商品資料與圖片網址會一併寫入 MySQL。若 R2 上傳成功但資料庫寫入失敗，API 會嘗試刪除該圖片。
 
-商品圖片與頭像寫入 R2 前，以及同意使用 AI 的照片送出前（`/search/image`、`/seller/draft`），都會由 `image_privacy.py` 重新編碼，移除 EXIF（含拍攝位置）、XMP 與註解；照片方向會先轉正，色彩描述檔、透明度與動畫保留。損壞或超過 6000 萬像素（動畫以所有影格合計）的圖片回傳 400。以網址指定的外部圖片不經過此處理。
+商品圖片與頭像寫入 R2 前，以及同意使用 AI 的照片送出前（`/search/image`、`/seller/draft`、`/seller/move-out`），都會由 `image_privacy.py` 重新編碼，移除 EXIF（含拍攝位置）、XMP 與註解；照片方向會先轉正，色彩描述檔、透明度與動畫保留。損壞或超過 6000 萬像素（動畫以所有影格合計）的圖片回傳 400。以網址指定的外部圖片不經過此處理。
 
 `PUT /goods/{good_id}/image` 需要登入商品賣家，JSON body 為 `{"image_url": "https://..."}`。此操作會取代該商品原有的圖片網址；其他賣家的商品會收到 `403`。
 
@@ -92,7 +93,9 @@ cp .env.example .env.local
 
 `OPENAI_API_KEY`、`OPENAI_BASE_URL`、`OPENAI_MODEL`、`OPENAI_REASONING_EFFORT` 為選用設定；若啟用 AI，請將金鑰存放在 Railway service variables 或本機 `.env.local`，不要提交金鑰。
 
-使用 Azure OpenAI（Microsoft Foundry）時：`OPENAI_BASE_URL` 填 `https://<資源名稱>.openai.azure.com/openai/v1`，`OPENAI_MODEL` 填部署名稱（需支援圖片輸入），程式呼叫層在 `ai_client.py`。每位使用者每分鐘最多呼叫 AI 10 次（可用 `AI_RATE_LIMIT_PER_MINUTE` 調整；計數在單一程序記憶體中，重新部署會歸零）。超過時 `/seller/draft` 與 `/search/image` 回傳 429，文字搜尋改用規則式並在回應附上 `notice`（AI 呼叫失敗時也一樣）；快取過的相同搜尋文字不計次。建議售價由 `seller_tools.py` 的價目表估算（不是 AI 估價）；價目表沒有該類別時 `price_estimate` 為 null，賣家未開價則 `suggested_price` 也是 null。AI 呼叫失敗時 `/seller/draft` 會回傳規則式草稿並標記 `ai_failed`；只有照片、沒有文字時回傳 502。
+使用 Azure OpenAI（Microsoft Foundry）時：`OPENAI_BASE_URL` 填 `https://<資源名稱>.openai.azure.com/openai/v1`，`OPENAI_MODEL` 填部署名稱（需支援圖片輸入），程式呼叫層在 `ai_client.py`。每位使用者每分鐘最多呼叫 AI 10 次（可用 `AI_RATE_LIMIT_PER_MINUTE` 調整；計數在單一程序記憶體中，重新部署會歸零）。超過時 `/seller/draft`、`/seller/move-out` 與 `/search/image` 回傳 429，文字搜尋改用規則式並在回應附上 `notice`（AI 呼叫失敗時也一樣）；快取過的相同搜尋文字不計次。建議售價由 `seller_tools.py` 的價目表估算（不是 AI 估價）；價目表沒有該類別時 `price_estimate` 為 null，賣家未開價則 `suggested_price` 也是 null。AI 呼叫失敗時 `/seller/draft` 會回傳規則式草稿並標記 `ai_failed`；只有照片、沒有文字時回傳 502。
+
+`/seller/move-out` 需要 AI 設定（未設定回傳 501）與同意（否則 400），回傳 `{"items": [...]}`，每項有 `name`、`category`、`position`、`description`、`suggested_price`、`price_estimate`、`tags`，最多 10 項。估價沿用價目表，假設用約 1 年、一般狀況；價目表沒有的類別兩個價格欄位為 null。AI 失敗回傳 502。
 
 ### 團隊成員的資料庫設定
 

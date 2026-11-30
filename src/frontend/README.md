@@ -162,6 +162,8 @@ GET /goods?page=1&page_size=20&q=課本&min_price=10&max_price=500&location=中�
 
 賣家刊登頁為 `sell.html`。登入後表單會附上 Bearer token。沒有圖片時呼叫 `POST /goods` JSON；選擇圖片時以 multipart 呼叫 `POST /goods/with-image`，由後端將 JPG、PNG、WebP 或 GIF（最多 8 MB）上傳至 R2，再將圖片網址與商品一併寫入 MySQL。R2 憑證只能放在 FastAPI 的環境變數，參見 `src/backend/README.md`。
 
+AI 啟用時，`sell.html` 另有「退宿盤點」：瀏覽器先把房間照片縮到長邊 2048 像素，呼叫 `POST /seller/move-out`，清單中的物品逐件帶到刊登表單。面交地點在換下一件時保留；房間照片不會當作商品圖片。清單只存在目前頁面，重新整理後清空。
+
 頁面也提供更換既有商品圖片的表單，呼叫 `PUT /goods/{good_id}/image`。後端會確認該商品屬於目前登入的賣家，再替換圖片網址。
 
 一般 `POST /goods` JSON 格式如下，也接受可選的公開圖片網址：

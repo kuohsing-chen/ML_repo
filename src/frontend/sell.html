@@ -43,6 +43,31 @@
         </div>
       </section>
 
+      <section class="registration-card" id="moveOutCard" hidden>
+        <h2>🧳 退宿盤點</h2>
+        <p class="registration-intro">拍一張房間照片，AI 列出可能轉售的物品和估算金額，再一件一件上架。</p>
+        <div class="registration-fields">
+          <label class="form-field form-field-wide">
+            <span>房間照片</span>
+            <input id="moveOutImage" type="file" accept="image/jpeg,image/png,image/webp,image/gif">
+            <small>拍攝前請收好證件和文件，避免拍到室友。照片只用來辨識，不會公開在網站上。</small>
+          </label>
+        </div>
+        <label class="ai-consent">
+          <input id="moveOutConsent" type="checkbox">
+          <span>我同意將房間照片送到已設定的 AI 服務辨識</span>
+        </label>
+        <div class="seller-actions">
+          <button id="moveOutButton" class="register-button" type="button">開始盤點</button>
+        </div>
+        <p id="moveOutMessage" class="form-message" role="status" aria-live="polite" hidden></p>
+        <div id="moveOutResult" hidden>
+          <p id="moveOutTotal" class="draft-price"></p>
+          <ul id="moveOutList" class="move-out-list"></ul>
+          <small class="move-out-note">辨識結果可能漏掉或認錯物品。上架前請逐件確認名稱與售價，並單獨拍攝商品照片。</small>
+        </div>
+      </section>
+
       <section class="registration-card">
         <h1>刊登二手商品</h1>
         <p class="registration-intro">填寫商品資訊，商品會刊登在目前登入的賣家帳號下。</p>

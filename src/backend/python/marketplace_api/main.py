@@ -154,6 +154,21 @@ class ListingDraft(BaseModel):
     note: str | None = None
 
 
+class MoveOutItem(BaseModel):
+    name: str
+    category: str | None
+    position: str
+    description: str
+    suggested_price: int | None
+    price_estimate: PriceEstimate | None
+    tags: list[str]
+
+
+# POST /seller/move-out 的回傳格式：房間照片中可能轉售的物品。
+class MoveOutResult(BaseModel):
+    items: list[MoveOutItem]
+
+
 class SellerGoodUpdate(BaseModel):
     price: Decimal | None = Field(default=None, gt=0, max_digits=10, decimal_places=2)
     status: str | None = Field(default=None, pattern=r"^(available|removed)$")
@@ -1337,6 +1352,32 @@ def seller_draft(
     elif image_bytes and not use_ai:
         draft["note"] = "未勾選 AI 同意，照片沒有送出辨識；僅依文字產生草稿。"
     return draft
+
+
+@app.post("/seller/move-out", response_model=MoveOutResult)
+def seller_move_out(
+    image: UploadFile = File(...),
+    use_ai: bool = Form(default=False),
+    seller_id: int = Depends(get_current_user_id),
+) -> dict[str, object]:
+    """退宿盤點：辨識房間照片中可轉售的物品；不儲存照片，也不寫入資料庫。"""
+    if image.content_type not in IMAGE_TYPES:
+        raise HTTPException(status_code=400, detail="只能上傳 JPG、PNG、WebP 或 GIF 圖片。")
+    if not seller_tools.ai_available():
+        raise HTTPException(status_code=501, detail="退宿盤點需要設定 OPENAI_API_KEY。")
+    if not use_ai:
+        raise HTTPException(status_code=400, detail="盤點前請先勾選同意將照片送至 AI 服務辨識。")
+    image_bytes = image.file.read(MAX_IMAGE_BYTES + 1)
+    if len(image_bytes) > MAX_IMAGE_BYTES:
+        raise HTTPException(status_code=413, detail="圖片太大（上限 8MB）。")
+    photo = _strip_photo_metadata(image_bytes)
+    _require_ai_quota(seller_id)
+    try:
+        items = seller_tools.scan_room(photo, image.content_type)
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        logger.exception("Move-out scan failed")
+        raise HTTPException(status_code=502, detail="AI 辨識暫時失敗，請稍後再試。") from error
+    return {"items": items}
 
 
 def _tags_for_goods(good_ids: list[int]) -> dict[int, list[str]]:

@@ -170,5 +170,44 @@ class RankingRegressionTests(unittest.TestCase):
         self.assertLess(parts[2], 0.2)  # 20 天前：0.5 ** (20/7) 約 0.14
 
 
+class RoomScanTests(unittest.TestCase):
+    def scan(self, reply: dict[str, object]) -> list[dict[str, object]]:
+        with patch.object(seller_tools, "chat_json", return_value=reply):
+            return seller_tools.scan_room(b"photo", "image/jpeg")
+
+    def test_prices_only_known_categories(self) -> None:
+        items = self.scan(
+            {
+                "items": [
+                    {"name": "立扇", "category": "電風扇", "position": "門邊"},
+                    {"name": "公仔", "category": "模型", "position": "書架"},
+                ]
+            }
+        )
+
+        self.assertEqual([item["name"] for item in items], ["立扇", "公仔"])
+        self.assertEqual(items[0]["suggested_price"], items[0]["price_estimate"]["middle"])
+        self.assertIsNone(items[1]["suggested_price"])
+        self.assertIsNone(items[1]["price_estimate"])
+        # 照片看不出狀況，描述裡不能替賣家宣稱。
+        self.assertNotIn("狀況", items[0]["description"])
+        self.assertNotIn("甜甜價", items[0]["tags"])
+
+    def test_skips_invalid_and_duplicate_entries_and_limits_count(self) -> None:
+        entries = ["檯燈", {"category": "檯燈"}, {"name": " "}, {"name": "檯燈"}, {"name": "檯燈"}]
+        entries += [{"name": f"物品{index}"} for index in range(20)]
+
+        items = self.scan({"items": entries})
+
+        self.assertEqual(len(items), seller_tools.MOVE_OUT_MAX_ITEMS)
+        self.assertEqual([item["name"] for item in items[:2]], ["檯燈", "物品0"])
+        self.assertEqual(items[0]["position"], "")
+
+    def test_empty_room_and_malformed_reply(self) -> None:
+        self.assertEqual(self.scan({"items": []}), [])
+        with self.assertRaises(ValueError):
+            self.scan({"items": "檯燈"})
+
+
 if __name__ == "__main__":
     unittest.main()

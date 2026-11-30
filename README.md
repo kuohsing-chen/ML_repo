@@ -1,6 +1,6 @@
 # NCU Marketplace：中大校園二手市集
 
-讓中央大學學生買賣二手用品的網站。買家可以用一句話或一張照片找商品，賣家拍照或說一句話就能產生上架草稿。AI 功能使用 Azure OpenAI（`gpt-5-mini`）。
+讓中央大學學生買賣二手用品的網站。買家可以用一句話或一張照片找商品，賣家拍照或說一句話就能產生上架草稿，退宿時可以用房間照片盤點可轉售的物品。AI 功能使用 Azure OpenAI（`gpt-5-mini`）。
 
 ## AI 功能展示
 
@@ -48,6 +48,12 @@ AI 產生的名稱與描述：
 上傳同一張拖把照片，AI 辨識出「紫色旋轉拖把」，找到測試資料中的拖把商品。
 
 <img src="docs/showcase/images/search-by-photo.png" alt="用拖把照片找到拖把" width="600">
+
+### 5. 退宿盤點
+
+在刊登頁拍一張房間照片，AI 列出最多 10 件可能轉售的物品。價目表有收錄的類別會顯示估算金額與合計；賣家逐件帶到刊登表單，確認售價、單獨拍照後上架。房間照片不會公開。
+
+AI 可能漏掉或認錯物品，估價沒有考慮型號與實際狀況，需要賣家確認。
 
 ### 負責任地使用 AI
 
@@ -144,7 +150,7 @@ AI 功能需要另外設定 `OPENAI_API_KEY`、`OPENAI_BASE_URL` 和 `OPENAI_MOD
 PYTHONPATH=src/backend/python uv run python -m unittest discover -s tests -v
 ```
 
-目前有 110 項自動測試，使用 mock，不需要資料庫或任何密鑰。GitHub Actions 會在每個 pull request 和推送到 `main` 時執行。
+目前有 118 項自動測試，使用 mock，不需要資料庫或任何密鑰。GitHub Actions 會在每個 pull request 和推送到 `main` 時執行。
 
 ## 專案目錄
 

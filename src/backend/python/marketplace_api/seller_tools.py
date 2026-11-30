@@ -86,6 +86,20 @@ _DRAFT_SYSTEM_PROMPT = """你是校園宿舍二手交易平台的上架助理。
 只輸出 JSON，不要多餘文字。"""
 
 
+MOVE_OUT_MAX_ITEMS = 10
+_MOVE_OUT_SYSTEM_PROMPT = f"""你是校園宿舍退宿盤點助理。照片是學生的房間，請列出屬於學生個人、可能轉售的物品，輸出 JSON：
+{{"items":[{{"name":"物品名稱(30字內)","category":"商品類別，例如電風扇/檯燈/課本","position":"在照片中的位置(15字內)"}}]}}
+規則：
+- 最多 {MOVE_OUT_MAX_ITEMS} 項，同類的多件物品合併成一項
+- 不要列出固定在房間的設備（床架、固定衣櫃、固定書桌、冷氣、天花板燈具等，通常屬於宿舍或房東）
+- 不要列出人物、寵物、證件、文件、藥品、食物、貼身衣物和垃圾
+- 外箱或物品上清楚印有品牌、型號時，照印的文字寫進名稱；只看到外箱時，名稱註明「（外箱）」
+- 沒有印任何商品資訊的空紙箱和包裝材料不要列
+- 看不清楚或無法確定是什麼的物品不要列
+- 照片上沒有印出來的品牌，以及功能、狀況、購買年限都不要推測
+只輸出 JSON，不要多餘文字。"""
+
+
 def normalize_tags(tags: list[str] | None) -> list[str]:
     """去除 #、空白、重複與過長標籤，保留順序。"""
     result: list[str] = []
@@ -355,6 +369,55 @@ def _clean_number(value: object, *, minimum: float = 0, maximum: float = 10_000_
     if value != value or value < minimum or value > maximum:
         return None
     return float(value)
+
+
+def scan_room(image: bytes, mime: str) -> list[dict[str, object]]:
+    """退宿盤點：從房間照片列出可轉售物品，每一項都是一份上架草稿。
+
+    AI 呼叫失敗時拋出 OSError，回覆格式不符時拋出 ValueError。
+    """
+    encoded = base64.b64encode(image).decode()
+    reply = chat_json(
+        _MOVE_OUT_SYSTEM_PROMPT,
+        [
+            {"type": "text", "text": "請盤點這張房間照片。"},
+            {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{encoded}"}},
+        ],
+        timeout=60,
+    )
+    entries = reply.get("items")
+    if not isinstance(entries, list):
+        raise ValueError("Invalid AI response")
+
+    items: list[dict[str, object]] = []
+    names: set[str] = set()
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        name = _clean_str(entry.get("name"), 100)
+        if not name or name in names:
+            continue
+        names.add(name)
+        category = _clean_str(entry.get("category"), 30)
+        # 房間照片看不出使用年數和狀況，不請 AI 猜；估價採用預設假設，由賣家確認。
+        draft = _finish_draft(
+            text="",
+            name=name,
+            category=detect_category(category) or category or None,
+            brand="",
+            age_years=None,
+            asking_price=None,
+            condition_note="",
+            description=None,
+            extra_tags=[],
+            questions=None,
+            source="ai",
+        )
+        draft["position"] = _clean_str(entry.get("position"), 30)
+        items.append(draft)
+        if len(items) >= MOVE_OUT_MAX_ITEMS:
+            break
+    return items
 
 
 def draft_listing(
