@@ -290,7 +290,7 @@ function renderMessages() {
     const time = document.createElement("time");
     time.className = "message-time";
     time.dateTime = message.created_at;
-    time.textContent = formatTime(message.created_at);
+    time.textContent = ownMessage   ? `${message.is_read ? "已讀" : "未讀"} · ${formatTime(message.created_at)}`   : formatTime(message.created_at);
     bubble.append(sender, content, time);
     row.append(bubble);
     list.append(row);
@@ -337,9 +337,15 @@ async function refreshMessages(reset = false) {
       );
       if (!data || requestId !== messageRequest) return;
       for (const message of data.items) {
-        if (!messages.some((item) => item.id === message.id)) {
-          messages.push(message);
-        }
+        const existingIndex = messages.findIndex(
+  (item) => item.id === message.id
+);
+
+        if (existingIndex === -1) {
+  messages.push(message);
+} else {
+  messages[existingIndex] = message;
+}
       }
       hasNext = data.has_next;
       messagePage = page;
@@ -505,6 +511,38 @@ $("refreshMessages").addEventListener("click", () => refreshMessages());
 $("loadMoreConversations").addEventListener("click", () => loadInbox(true));
 $("messageForm").addEventListener("submit", submitMessage);
 window.addEventListener("popstate", initializeSafely);
+// 快速訊息功能
+const quickReplyBar = document.createElement("div");
+quickReplyBar.className = "quick-reply-bar";
+quickReplyBar.style.display = "flex";
+quickReplyBar.style.flexWrap = "wrap";
+quickReplyBar.style.gap = "8px";
+quickReplyBar.style.marginBottom = "12px";
+
+const quickReplies = [
+  "請問商品還在嗎？",
+  "價格可以討論嗎？",
+  "方便約面交嗎？",
+  "商品目前還在喔！",
+  "可以約學校面交。",
+  "好的，謝謝你！"
+];
+
+quickReplies.forEach((phrase) => {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "chip";
+  button.textContent = phrase;
+
+  button.addEventListener("click", () => {
+    $("messageInput").value = phrase;
+    $("messageInput").focus();
+  });
+
+  quickReplyBar.appendChild(button);
+});
+
+$("messageInput").before(quickReplyBar);
 
 initializeSafely();
 window.setInterval(async () => {
@@ -515,4 +553,4 @@ window.setInterval(async () => {
   } finally {
     polling = false;
   }
-}, 8000);
+}, 3000);
