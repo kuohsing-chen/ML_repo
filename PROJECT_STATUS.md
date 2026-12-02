@@ -4,7 +4,7 @@
 
 ## 1. 專案概況
 
-本專案是校園二手商品 Marketplace，主體由原生 HTML/CSS/JavaScript 前端、Python FastAPI 後端與 MySQL 資料庫組成。目前已具備帳號、商品瀏覽與刊登、智慧搜尋、收藏、訊息、購買與庫存預扣等主要功能。
+本專案是宿舍搬遷與資源循環智慧助理​ Marketplace，主體由原生 HTML/CSS/JavaScript 前端、Python FastAPI 後端與 MySQL 資料庫組成。目前已具備帳號、商品瀏覽與刊登、智慧搜尋、收藏、訊息、購買與庫存預扣等主要功能。
 
 - 專案根目錄：`ML_repo`
 - Git 分支：`main`
