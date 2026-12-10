@@ -117,6 +117,49 @@ class SmartSearchUnitTests(unittest.TestCase):
         self.assertEqual([good["price"] for good in cheapest], [Decimal(200), Decimal(300)])
 
 
+class NgramSearchTests(unittest.TestCase):
+    def test_similarity_matches_scikit_learn(self) -> None:
+        try:
+            from sklearn.feature_extraction.text import TfidfVectorizer
+        except ImportError:
+            self.skipTest("scikit-learn is only installed with the evaluation extra")
+        titles = ["暖光床頭小夜燈", "懶骨頭沙發", "LED 檯燈", "單人  記憶床墊", "USB 多孔轉接器"]
+        for query in ["床頭燈", "led 燈", "轉接"]:
+            vectorizer = TfidfVectorizer(analyzer="char", ngram_range=(1, 2), lowercase=True)
+            matrix = vectorizer.fit_transform(titles)
+            expected = (matrix @ vectorizer.transform([query]).T).toarray().ravel()
+            actual = smart_search.char_ngram_similarities(query, titles)
+            for want, got in zip(expected, actual, strict=True):
+                self.assertAlmostEqual(want, got, places=9)
+
+    def test_ngram_finds_item_the_rules_miss(self) -> None:
+        goods = [
+            make_good(1, "暖光床頭小夜燈", 150, "女二舍"),
+            make_good(2, "懶骨頭沙發", 400, "男八舍"),
+            make_good(3, "旋轉拖把組", 250, "女八舍"),
+        ]
+        intent = rule_intent("床頭燈")
+
+        rule_total, _ = rank_goods(goods, intent)
+        total, results = rank_goods(goods, intent, text_method="ngram")
+
+        self.assertEqual(rule_total, 0)
+        self.assertEqual(total, 1)
+        self.assertEqual(results[0]["name"], "暖光床頭小夜燈")
+        self.assertIn("商品名稱有相同的字", results[0]["match"]["reasons"])
+
+    def test_ngram_keeps_rule_matches(self) -> None:
+        goods = [make_good(1, "國際牌除濕機", 500, "男一舍"), make_good(2, "電風扇", 150, "男二舍")]
+        intent = rule_intent("除濕機")
+
+        _, rule_results = rank_goods(goods, intent)
+        _, ngram_results = rank_goods(goods, intent, text_method="ngram")
+
+        self.assertEqual(
+            [item["name"] for item in rule_results], [item["name"] for item in ngram_results]
+        )
+
+
 class AiPhraseTests(unittest.TestCase):
     def test_bracketed_qualifier_still_finds_the_item(self) -> None:
         # 實測時 AI 回傳過這種寫法，整串比對會得到 0 筆。
@@ -193,6 +236,18 @@ class SmartSearchApiTests(unittest.TestCase):
         self.assertEqual(body["total"], 1)
         self.assertEqual(body["results"][0]["tags"], ["急售"])
         self.assertEqual(body["results"][0]["match"]["badges"], ["urgent"])
+
+    def test_search_endpoint_accepts_ngram_method(self) -> None:
+        row = {key: value for key, value in make_good(1, "暖光床頭小夜燈", 150, "女二舍").items() if key != "tags"}
+        with patch.object(main, "_query_database", side_effect=[[row], [], [], [row], [], []]):
+            plain = self.client.get("/search?q=床頭燈")
+            ngram = self.client.get("/search?q=床頭燈&method=ngram")
+        with patch.object(main, "_query_database", return_value=[]):
+            unknown = self.client.get("/search?q=床頭燈&method=other")
+
+        self.assertEqual((plain.json()["method"], plain.json()["total"]), ("rule", 0))
+        self.assertEqual((ngram.json()["method"], ngram.json()["total"]), ("ngram", 1))
+        self.assertEqual(unknown.json()["method"], "rule")
 
     def test_search_rejects_reversed_price_range_without_querying_database(self) -> None:
         with patch.object(main, "_query_database") as query:

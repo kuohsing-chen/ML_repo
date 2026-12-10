@@ -435,6 +435,47 @@ def _text_match(
     return min(1.0, best + bonus), matched
 
 
+TEXT_METHODS = {"rule", "ngram"}
+# 離線實驗（docs/dataset-evaluation.md）在 dev 上限制雜訊後選出的設定：
+# 取規則分數與「1–2 字元 TF-IDF 相似度 × 1.0」的較大值。
+NGRAM_RANGE = (1, 2)
+NGRAM_SCALE = 1.0
+
+
+def _char_ngrams(text: str, low: int, high: int) -> list[str]:
+    # 與 scikit-learn TfidfVectorizer(analyzer="char", lowercase=True) 相同的切法。
+    text = re.sub(r"\s\s+", " ", text.lower())
+    return [
+        text[start:start + size]
+        for size in range(low, min(high, len(text)) + 1)
+        for start in range(len(text) - size + 1)
+    ]
+
+
+def char_ngram_similarities(
+    query: str, titles: list[str], ngrams: tuple[int, int] = NGRAM_RANGE
+) -> list[float]:
+    """Cosine similarity of char n-gram TF-IDF vectors (smooth idf, l2), fit on titles."""
+    from collections import Counter
+    from math import log, sqrt
+
+    counts = [Counter(_char_ngrams(title, *ngrams)) for title in titles]
+    document_frequency = Counter(gram for count in counts for gram in count)
+    total = len(titles)
+    idf = {gram: log((1 + total) / (1 + df)) + 1 for gram, df in document_frequency.items()}
+
+    def vector(count: Counter) -> dict[str, float]:
+        weights = {gram: value * idf[gram] for gram, value in count.items() if gram in idf}
+        norm = sqrt(sum(value * value for value in weights.values()))
+        return {gram: value / norm for gram, value in weights.items()} if norm else {}
+
+    query_vector = vector(Counter(_char_ngrams(query, *ngrams)))
+    return [
+        sum(weight * query_vector.get(gram, 0.0) for gram, weight in vector(count).items())
+        for count in counts
+    ]
+
+
 def distance_info(user_location: str | None, item_location: str) -> dict[str, object]:
     if not user_location:
         return {"tier": None, "score": 0.5, "label": None}
@@ -469,14 +510,23 @@ def rank_goods(
     min_price: Decimal | float | None = None,
     max_price: Decimal | float | None = None,
     limit: int = 60,
+    text_method: str = "rule",
 ) -> tuple[int, list[dict[str, object]]]:
     minimum = min_price if min_price is not None else intent.get("minPrice")
     maximum = max_price if max_price is not None else intent.get("maxPrice")
     required_badges = badges or []
     terms = intent["terms"]
     expanded = {term: _expand_term(term, intent["synonyms"]) for term in terms}
+    ngram_scores: dict[int, float] = {}
+    if text_method == "ngram" and terms and goods:
+        similarity = char_ngram_similarities(
+            " ".join(terms), [str(good["name"]) for good in goods]
+        )
+        ngram_scores = {
+            index: min(1.0, NGRAM_SCALE * value) for index, value in enumerate(similarity)
+        }
     items = []
-    for good in goods:
+    for index, good in enumerate(goods):
         price = Decimal(str(good["price"]))
         if maximum is not None and price > Decimal(str(maximum)):
             continue
@@ -486,9 +536,20 @@ def rank_goods(
         if any(not item_badges.get(badge, False) for badge in required_badges):
             continue
         text_score, matched = _text_match(good, terms, expanded) if terms else (0.0, [])
+        by_ngram = ngram_scores.get(index, 0.0) > text_score
+        if by_ngram:
+            text_score = ngram_scores[index]
         if terms and text_score < 0.3:
             continue
-        items.append({"good": good, "badges": item_badges, "text": text_score, "matched": matched})
+        items.append(
+            {
+                "good": good,
+                "badges": item_badges,
+                "text": text_score,
+                "matched": matched,
+                "by_ngram": by_ngram,
+            }
+        )
 
     prices = sorted(Decimal(str(item["good"]["price"])) for item in items)
 
@@ -548,7 +609,9 @@ def rank_goods(
             score *= RELEVANCE_GATE[0] + RELEVANCE_GATE[1] * text_score
         reasons = []
         top = max(item["matched"], key=lambda match: match["score"], default=None)
-        if top:
+        if item["by_ngram"]:
+            reasons.append("商品名稱有相同的字")
+        elif top:
             if top["strong"] or top["via"] == top["term"]:
                 reasons.append(f"符合「{top['term']}」")
             else:

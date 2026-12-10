@@ -1,0 +1,96 @@
+/* 實驗結果頁 */
+
+.experiments-page .registration-card h1 {
+  margin-top: 0;
+}
+
+.exp-lede {
+  color: var(--c-text);
+  line-height: var(--leading-normal);
+}
+
+.exp-toc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.exp-toc a {
+  padding: 5px 12px;
+  border: 1px solid var(--c-line);
+  border-radius: 999px;
+  color: var(--c-text);
+  font-size: 13px;
+  text-decoration: none;
+}
+
+.exp-toc a:hover {
+  border-color: var(--c-primary);
+}
+
+.exp-section {
+  scroll-margin-top: 16px;
+}
+
+.exp-section h2 {
+  margin: 0 0 10px;
+  font-size: var(--text-xl);
+  line-height: var(--leading-tight);
+}
+
+.exp-section p,
+.exp-points {
+  line-height: var(--leading-normal);
+}
+
+.exp-kicker {
+  margin: 0 0 4px;
+  color: var(--c-muted);
+  font-size: 12.5px;
+}
+
+.exp-figure {
+  margin: 16px 0;
+}
+
+.exp-figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--c-line);
+  border-radius: var(--radius-sm);
+  background: #fff;
+}
+
+.exp-points {
+  padding-left: 20px;
+}
+
+.exp-points li + li {
+  margin-top: 6px;
+}
+
+.exp-note {
+  margin: 14px 0 0;
+  padding: 10px 14px;
+  border-left: 3px solid var(--color-warning);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: var(--color-warning-bg);
+  color: var(--c-text);
+  font-size: 13px;
+}
+
+.exp-try {
+  display: inline-block;
+  margin-top: 14px;
+  color: var(--c-primary-dark);
+  font-weight: 600;
+}
+
+.exp-source {
+  margin: 24px 0 8px;
+  color: var(--c-muted);
+  font-size: 13px;
+  text-align: center;
+}

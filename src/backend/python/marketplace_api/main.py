@@ -22,6 +22,7 @@ from pwdlib import PasswordHash, exceptions
 from . import ai_limit, image_privacy, seller_tools
 from .smart_search import (
     DORM_LIST,
+    TEXT_METHODS,
     ai_available,
     needs_ai_call,
     parse_image_intent,
@@ -920,6 +921,7 @@ def _search_response(
     min_price: Decimal | None,
     max_price: Decimal | None,
     limit: int,
+    text_method: str = "rule",
 ) -> dict[str, object]:
     total, results = rank_goods(
         _load_search_candidates(),
@@ -930,9 +932,11 @@ def _search_response(
         min_price=min_price,
         max_price=max_price,
         limit=limit,
+        text_method=text_method,
     )
     return {
         "query": intent["raw"],
+        "method": text_method,
         "intent": {
             "terms": intent["terms"],
             "synonyms": intent["synonyms"],
@@ -955,6 +959,7 @@ def smart_search(
     sort: str = Query(default="smart"),
     badge: str = Query(default=""),
     use_ai: bool = Query(default=False),
+    method: str = Query(default="rule"),
     min_price: Decimal | None = Query(default=None, ge=0),
     max_price: Decimal | None = Query(default=None, ge=0),
     limit: int = Query(default=60, ge=1, le=100),
@@ -986,6 +991,7 @@ def smart_search(
         min_price=min_price,
         max_price=max_price,
         limit=limit,
+        text_method=method if method in TEXT_METHODS else "rule",
     )
     if over_limit:
         response["notice"] = "AI 使用太頻繁，本次改用一般搜尋，請稍後再試。"

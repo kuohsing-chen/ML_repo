@@ -77,7 +77,7 @@ Authorization: Bearer <access_token>
 GET /search?q=快考試了，有沒有300元以下的除濕機&location=男一舍&sort=smart
 ```
 
-沒有 AI 設定時，規則式中文搜尋與排序仍可使用。`use_ai=true` 的文字搜尋與 `/search/image` 需要登入（`Authorization: Bearer <token>`），未登入回傳 401；一般搜尋不需登入。若在 FastAPI 的 Railway service 設定 `OPENAI_API_KEY`，搜尋頁會提供明確的 AI 同意選項；只有使用者勾選並送出後，`/search?use_ai=true` 才會呼叫 OpenAI 做語意理解，`/search/image` 也要求 multipart 欄位 `use_ai=true` 才會辨識圖片。`OPENAI_BASE_URL` 可選擇設定相容 API 的 base URL，`OPENAI_MODEL` 指定模型。圖片限 JPG、PNG、WebP、GIF，且不超過 8 MB。
+沒有 AI 設定時，規則式中文搜尋與排序仍可使用。`/search` 的 `method=ngram` 會在規則比對之外，再以商品名稱的 1–2 字元 TF-IDF 相似度比對（取兩者較大值，設定來自 [`docs/dataset-evaluation.md`](../../docs/dataset-evaluation.md) 的離線實驗）；預設 `method=rule`，回應的 `method` 欄位標示實際使用的方式。搜尋頁的「並排比較三種搜尋方式」會同時呼叫 `rule`、`ngram` 與 `use_ai=true`。`use_ai=true` 的文字搜尋與 `/search/image` 需要登入（`Authorization: Bearer <token>`），未登入回傳 401；一般搜尋不需登入。若在 FastAPI 的 Railway service 設定 `OPENAI_API_KEY`，搜尋頁會提供明確的 AI 同意選項；只有使用者勾選並送出後，`/search?use_ai=true` 才會呼叫 OpenAI 做語意理解，`/search/image` 也要求 multipart 欄位 `use_ai=true` 才會辨識圖片。`OPENAI_BASE_URL` 可選擇設定相容 API 的 base URL，`OPENAI_MODEL` 指定模型。圖片限 JPG、PNG、WebP、GIF，且不超過 8 MB。
 
 ## 本機啟動
 

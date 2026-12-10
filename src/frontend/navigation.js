@@ -17,6 +17,7 @@
     ["favorites.html", "★", "收藏紀錄"],
     ["messages.html", "💬", "買賣家對話"],
     ["purchase.html", "✓", "交易管理"],
+    ["experiments.html", "📊", "實驗結果"],
   ];
 
   header.innerHTML = `

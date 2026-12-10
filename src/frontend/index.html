@@ -37,6 +37,11 @@
           <span>我同意將搜尋文字或圖片送到已設定的 AI 服務進行理解／辨識</span>
         </label>
 
+        <label class="compare-toggle">
+          <input id="compareMode" type="checkbox">
+          <span>並排比較三種搜尋方式</span>
+        </label>
+
         <p class="ai-login-hint" id="aiLoginHint" hidden>
           <a id="aiLoginLink" href="login.html">登入</a>後可使用 AI 搜尋與圖片搜尋
         </p>
@@ -82,7 +87,35 @@
 
       <div class="intent" id="intent" hidden></div>
 
-      <div class="recommend-header">
+      <section id="compare" class="compare" aria-label="搜尋方式比較" hidden>
+        <p class="compare-hint">同一句查詢，分別用三種方式搜尋。輸入後按「搜尋」。</p>
+        <div class="compare-grid">
+          <div class="compare-col" data-method="rule">
+            <h2>一般搜尋</h2>
+            <p class="compare-desc">比對關鍵字與同義詞表</p>
+            <p class="compare-count" aria-live="polite"></p>
+            <div class="compare-terms"></div>
+            <ol class="compare-list"></ol>
+          </div>
+          <div class="compare-col" data-method="ngram">
+            <h2>加強搜尋</h2>
+            <p class="compare-desc">再加上逐字比對商品名稱（字元 n-gram）</p>
+            <p class="compare-count" aria-live="polite"></p>
+            <div class="compare-terms"></div>
+            <ol class="compare-list"></ol>
+          </div>
+          <div class="compare-col" data-method="ai">
+            <h2>AI 搜尋</h2>
+            <p class="compare-desc">由 AI 理解需求、補上相近用詞</p>
+            <p class="compare-count" aria-live="polite"></p>
+            <div class="compare-terms"></div>
+            <ol class="compare-list"></ol>
+          </div>
+        </div>
+        <p class="compare-foot"><a href="experiments.html">為什麼加強搜尋只比對到這個程度？看實驗結果 →</a></p>
+      </section>
+
+      <div class="recommend-header" id="recommendHeader">
         <h2>為你推薦</h2>
         <p class="count" id="count" aria-live="polite"></p>
       </div>

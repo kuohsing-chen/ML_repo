@@ -222,6 +222,7 @@ async function init() {
   if (!$("sort").value) $("sort").value = "smart";
   syncSortMenu();
   $("maxPrice").value = params.get("max_price") || "";
+  $("compareMode").checked = params.get("compare") === "1";
   $("q").value = params.get("q") || "";
   (params.get("badge") || "")
     .split(",")
@@ -265,11 +266,19 @@ async function search() {
     return;
   }
   const searchParams = params();
+  const comparing = $("compareMode").checked && !state.image;
+  const pageParams = new URLSearchParams(searchParams);
+  if (comparing) pageParams.set("compare", "1");
   history.replaceState(
     null,
     "",
-    searchParams.toString() ? `?${searchParams}` : location.pathname,
+    pageParams.toString() ? `?${pageParams}` : location.pathname,
   );
+  showCompare(comparing);
+  if (comparing) {
+    compareSearch(searchParams);
+    return;
+  }
   const sequence = ++state.seq;
   $("empty").hidden = true;
   $("count").textContent = "搜尋中…";
@@ -321,6 +330,125 @@ async function search() {
     if (sequence === state.seq) setLoading(false);
   }
 }
+
+// ---- 並排比較：同一句查詢分別用一般、加強（n-gram）、AI 三種方式搜尋 ----
+const COMPARE_SHOWN = 5;
+
+function showCompare(active) {
+  $("compare").hidden = !active;
+  $("recommendHeader").hidden = active;
+  $("results").hidden = active;
+  $("scrollSentinel").hidden = active;
+  if (active) {
+    $("intent").hidden = true;
+    $("empty").hidden = true;
+    clearFeed();
+    $("results").replaceChildren();
+    $("count").textContent = "";
+  }
+}
+
+function compareAiBlocker() {
+  if (!state.aiEnabled) return "伺服器沒有啟用 AI，無法比較這一欄。";
+  if (!getAccessToken()) return "登入後即可比較 AI 搜尋。";
+  if (!$("aiConsent").checked) return "勾選上方的 AI 同意選項後即可比較。";
+  return null;
+}
+
+function fillCompareColumn(column, { data = null, message = "", loading = false }) {
+  const count = column.querySelector(".compare-count");
+  const terms = column.querySelector(".compare-terms");
+  const list = column.querySelector(".compare-list");
+  column.classList.toggle("is-loading", loading);
+  column.classList.toggle("is-empty", Boolean(data && !data.total));
+  terms.replaceChildren();
+  list.replaceChildren();
+  if (loading) {
+    count.textContent = "搜尋中…";
+    return;
+  }
+  if (!data) {
+    count.textContent = message;
+    return;
+  }
+  count.textContent = data.total ? `找到 ${data.total} 件` : "找不到符合的商品";
+  const intent = data.intent;
+  if (intent.summary) terms.append(element("p", "compare-summary", `🤖 ${intent.summary}`));
+  const words = [...intent.terms, ...(intent.synonyms || [])];
+  if (words.length) {
+    terms.append(element("span", "compare-terms-label", "搜尋詞："));
+    words.forEach((word) => terms.append(element("span", "tag", word)));
+  }
+  if (data.notice) terms.append(element("p", "compare-summary", data.notice));
+  data.results.slice(0, COMPARE_SHOWN).forEach((good) => {
+    const item = element("li", "compare-item");
+    const link = element("a", "compare-item-link");
+    link.href = goodDetailsUrl(good.id);
+    link.append(
+      element("span", "compare-icon", iconFor(good.name)),
+      element("span", "compare-name", good.name),
+      element(
+        "span",
+        "compare-price",
+        Number(good.price) === 0 ? "免費" : `NT$ ${Number(good.price).toLocaleString()}`,
+      ),
+    );
+    item.append(link);
+    if (good.match.reasons[0]) {
+      item.append(element("span", "compare-why", good.match.reasons[0]));
+    }
+    list.append(item);
+  });
+  if (data.total > COMPARE_SHOWN) {
+    list.append(element("li", "compare-more", `還有 ${data.total - COMPARE_SHOWN} 件`));
+  }
+}
+
+async function compareSearch(searchParams) {
+  const sequence = ++state.seq;
+  const columns = [...document.querySelectorAll("#compare .compare-col")];
+  if (!$("q").value.trim()) {
+    columns.forEach((column) =>
+      fillCompareColumn(column, { message: "輸入想找的東西，再按「搜尋」。" }),
+    );
+    return;
+  }
+  setLoading(true);
+  await Promise.all(
+    columns.map(async (column) => {
+      const method = column.dataset.method;
+      const query = new URLSearchParams(searchParams);
+      query.delete("use_ai");
+      query.set("limit", "20");
+      const headers = {};
+      if (method === "ai") {
+        const blocker = compareAiBlocker();
+        if (blocker) {
+          fillCompareColumn(column, { message: blocker });
+          return;
+        }
+        query.set("use_ai", "true");
+        headers.Authorization = `Bearer ${getAccessToken()}`;
+      } else {
+        query.set("method", method);
+      }
+      fillCompareColumn(column, { loading: true });
+      try {
+        const response = await fetch(`${getApiUrl()}/search?${query}`, { headers });
+        const data = await response.json();
+        if (sequence !== state.seq) return;
+        if (!response.ok) throw new Error(getApiError(data, response.status));
+        fillCompareColumn(column, { data });
+      } catch (error) {
+        if (sequence !== state.seq) return;
+        fillCompareColumn(column, { message: error.message || "搜尋失敗，請稍後再試。" });
+      }
+    }),
+  );
+  if (sequence === state.seq) setLoading(false);
+}
+
+$("compareMode").addEventListener("change", search);
 
 function setLoading(active) {
   $("loadingBar").classList.toggle("is-active", active);

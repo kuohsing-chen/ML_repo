@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>實驗結果 · NCU Marketplace</title>
+    <link rel="stylesheet" href="styles.css">
+  </head>
+  <body>
+    <div class="shell">
+    <header id="siteHeader" class="site-nav"></header>
+
+    <main class="wrap experiments-page">
+      <div class="subpage-bar">
+        <a class="back-home-btn" href="index.html">← 返回商品推薦</a>
+        <span class="subpage-title">實驗結果</span>
+      </div>
+
+      <section class="registration-card">
+        <h1>我們怎麼決定功能要做到哪裡</h1>
+        <p class="exp-lede">每個功能先用公開資料或測試資料做離線實驗，再決定要不要放進網站、放到什麼程度。以下數字都來自離線評估；這些資料集和台灣校園二手市場不同，只用來比較方法，不代表網站上的實際準確度。</p>
+        <nav class="exp-toc" aria-label="章節">
+          <a href="#search">搜尋：加強搜尋的取捨</a>
+          <a href="#esci">搜尋：英文公開資料</a>
+          <a href="#price">價格建議</a>
+          <a href="#images">AI 看圖上架</a>
+        </nav>
+      </section>
+
+      <section class="registration-card exp-section" id="search">
+        <p class="exp-kicker">繁中測試資料 · 80 項商品 · 50 條查詢</p>
+        <h2>加強搜尋：找得到更多，但不能塞一堆不相關的商品</h2>
+        <p>一般搜尋依賴同義詞表，表裡沒有的說法就找不到，例如「床頭燈」。我們在比對時加入<b>字元 n-gram</b>，也就是逐字比對商品名稱。比對得越積極，找到的相關商品越多，但不相關的結果也越多：</p>
+        <figure class="exp-figure">
+          <img src="assets/experiments/fig6_ngram_tradeoff.png" loading="lazy"
+               alt="長條圖：現行搜尋 Recall 51%、不相關 7%、無結果 38%；n-gram 倍率 1.0 為 70%、7%、16%；倍率 3.0 為 88%、50%、0%">
+        </figure>
+        <ul class="exp-points">
+          <li><b>倍率 3.0</b> 的分數最高，但前 10 筆有一半不相關。例如搜「床頭燈」，會出現懶骨頭沙發和床墊。</li>
+          <li><b>網站採用倍率 1.0</b>：不相關占比約 7%，和現行搜尋相近；找不到結果的查詢從 38% 降到 16%。</li>
+          <li>倍率 1.0 是在看過測試結果後才選出的，還需要用一批新的、真實的校園查詢確認。</li>
+        </ul>
+        <p class="exp-note">測試商品、查詢和相關性標籤由 AI 助理撰寫，不是真實使用者資料，只用來找問題，不能用來宣稱繁體中文搜尋的準確度。</p>
+        <a class="exp-try" href="index.html?q=%E5%BA%8A%E9%A0%AD%E7%87%88&amp;compare=1">在搜尋頁比較「床頭燈」→</a>
+      </section>
+
+      <section class="registration-card exp-section" id="esci">
+        <p class="exp-kicker">Amazon ESCI · 1,000 條英文查詢 · 人工標註</p>
+        <h2>用公開資料檢驗自己的搜尋：TF-IDF 比我們的規則好</h2>
+        <figure class="exp-figure">
+          <img src="assets/experiments/fig3_esci_scores.png" loading="lazy"
+               alt="長條圖：nDCG@10 規則搜尋 0.709、TF-IDF 0.764、混合 0.745">
+        </figure>
+        <ul class="exp-points">
+          <li>規則搜尋的 nDCG@10 比 TF-IDF 低 0.055，95% 信賴區間為 [−0.067, −0.043]，不含 0，代表差距不是隨機造成的。</li>
+          <li>這個結果指出文字比對要往相似度的方向改進，也是我們做加強搜尋的原因。</li>
+        </ul>
+        <p class="exp-note">ESCI 是英文資料，而我們的規則是為中文設計的。價格、距離、急售等校園特徵在評估中固定為中性值，所以這裡只比較文字比對的部分。</p>
+      </section>
+
+      <section class="registration-card exp-section" id="price">
+        <p class="exp-kicker">Mercari 公開二手交易資料 · 5 次抽樣</p>
+        <h2>價格建議：看商品文字的模型比「同類別取中位數」準</h2>
+        <figure class="exp-figure">
+          <img src="assets/experiments/fig1_mercari_price.png" loading="lazy"
+               alt="長條圖：RMSLE 全體中位數 0.756、類別中位數 0.688、Ridge alpha=10 為 0.582、調過 alpha 的 Ridge 為 0.564">
+        </figure>
+        <ul class="exp-points">
+          <li>用標題和描述訓練的 Ridge 模型，RMSLE 從類別中位數的 0.688 降到 0.564，5 次抽樣結果都很穩定。</li>
+          <li>網站目前的建議售價仍使用團隊整理的價目表；表裡沒有的類別不給估價，請賣家自己定價。</li>
+        </ul>
+        <p class="exp-note">Mercari 的資料是美國平台的刊登價，不是成交價，也不是台幣，所以這裡只比較方法，不換算成台灣校園的估價準確度。</p>
+      </section>
+
+      <section class="registration-card exp-section" id="images">
+        <p class="exp-kicker">Amazon ABO 商品圖 · 10 張 · 小樣本試跑</p>
+        <h2>AI 看圖上架：8 張正確、1 張錯誤、1 張無法判定</h2>
+        <figure class="exp-figure">
+          <img src="assets/experiments/fig7_image_drafts.png" loading="lazy"
+               alt="10 張商品圖與 AI 辨識結果：8 張正確，手機殼被認成含保護殼的手機，抱枕套圖片被認成沙發">
+        </figure>
+        <ul class="exp-points">
+          <li>錯誤案例：商品是手機殼，AI 回答「含保護殼的智慧型手機」。</li>
+          <li>所以 AI 只產生草稿，並列出需要賣家補充的問題；賣家確認後才會刊登。</li>
+        </ul>
+        <p class="exp-note">只有 10 張背景乾淨的新品型錄照，不能代表宿舍實拍或二手品況，也不換算成準確率。判定是 AI 助理的初步檢視，不是人工審核。</p>
+      </section>
+
+      <p class="exp-source">完整方法、數據與重現指令：repo 中的 <code>docs/dataset-evaluation.md</code>。</p>
+    </main>
+    </div>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="navigation.js"></script>
+  </body>
+</html>

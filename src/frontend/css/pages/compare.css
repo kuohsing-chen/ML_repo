@@ -1,0 +1,153 @@
+/* 搜尋頁「並排比較三種搜尋方式」 */
+
+.compare-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  color: var(--c-muted);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.compare-toggle input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--c-primary);
+}
+
+.compare {
+  margin-top: 20px;
+}
+
+.compare-hint,
+.compare-foot {
+  color: var(--c-muted);
+  font-size: 13px;
+}
+
+.compare-foot a {
+  color: var(--c-primary-dark);
+}
+
+.compare-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.compare-col {
+  display: flex;
+  flex-direction: column;
+  min-height: 220px;
+  padding: 16px;
+  border: 1px solid var(--c-line);
+  border-radius: var(--radius-md);
+  background: var(--c-surface);
+  transition: border-color 0.2s, background 0.2s;
+}
+
+.compare-col h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+}
+
+.compare-desc {
+  margin: 2px 0 10px;
+  color: var(--c-muted);
+  font-size: 12.5px;
+}
+
+.compare-count {
+  margin: 0 0 8px;
+  font-weight: 700;
+  font-size: var(--text-lg);
+  color: var(--c-primary-dark);
+}
+
+.compare-col.is-empty {
+  border-color: var(--color-danger-ring);
+  background: var(--color-danger-bg);
+}
+
+.compare-col.is-empty .compare-count {
+  color: var(--c-danger);
+}
+
+.compare-col.is-loading .compare-count {
+  color: var(--c-muted);
+  font-weight: 400;
+}
+
+.compare-terms {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 10px;
+  font-size: 12.5px;
+}
+
+.compare-terms-label {
+  color: var(--c-muted);
+}
+
+.compare-summary {
+  flex-basis: 100%;
+  margin: 0 0 4px;
+  color: var(--c-text);
+}
+
+.compare-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.compare-item {
+  padding: 8px 0;
+  border-top: 1px solid var(--c-line);
+}
+
+.compare-item-link {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--c-text);
+  text-decoration: none;
+}
+
+.compare-item-link:hover .compare-name {
+  text-decoration: underline;
+}
+
+.compare-icon {
+  flex: none;
+}
+
+.compare-name {
+  flex: 1;
+  font-weight: 600;
+}
+
+.compare-price {
+  flex: none;
+  color: var(--c-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.compare-why {
+  display: block;
+  margin: 2px 0 0 26px;
+  color: var(--c-muted);
+  font-size: 12px;
+}
+
+.compare-more {
+  padding-top: 8px;
+  border-top: 1px solid var(--c-line);
+  color: var(--c-muted);
+  font-size: 12.5px;
+}
