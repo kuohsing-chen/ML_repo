@@ -437,6 +437,12 @@ async function compareSearch(searchParams) {
         const response = await fetch(`${getApiUrl()}/search?${query}`, { headers });
         const data = await response.json();
         if (sequence !== state.seq) return;
+        if (response.status === 401 && headers.Authorization) {
+          fillCompareColumn(column, { message: "登入已過期，請重新登入。" });
+          // 結束登入狀態會觸發 session-ended，重新整理這三欄。
+          window.siteHeader?.endSession("登入已過期（每次登入可用 60 分鐘），請重新登入。");
+          return;
+        }
         if (!response.ok) throw new Error(getApiError(data, response.status));
         fillCompareColumn(column, { data });
       } catch (error) {
