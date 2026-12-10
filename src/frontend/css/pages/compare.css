@@ -67,13 +67,8 @@
   color: var(--c-primary-dark);
 }
 
-.compare-col.is-empty {
-  border-color: var(--color-danger-ring);
-  background: var(--color-danger-bg);
-}
-
 .compare-col.is-empty .compare-count {
-  color: var(--c-danger);
+  color: var(--c-muted);
 }
 
 .compare-col.is-loading .compare-count {

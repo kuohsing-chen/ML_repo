@@ -371,7 +371,7 @@ function fillCompareColumn(column, { data = null, message = "", loading = false 
     count.textContent = message;
     return;
   }
-  count.textContent = data.total ? `找到 ${data.total} 件` : "找不到符合的商品";
+  count.textContent = data.total ? `找到 ${data.total} 件` : "沒有名稱相符的商品";
   const intent = data.intent;
   if (intent.summary) terms.append(element("p", "compare-summary", `🤖 ${intent.summary}`));
   const words = [...intent.terms, ...(intent.synonyms || [])];
